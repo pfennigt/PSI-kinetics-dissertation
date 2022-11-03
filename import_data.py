@@ -1,17 +1,16 @@
 # %%
 import pandas as pd
 import matplotlib.pyplot as plt
+from pathlib import Path
 
 # %%
 # ## Import data
-dir_path = "/home/tobias/University"
-
-# %%
-df = pd.read_excel(dir_path + "/nondisclose_data/appel2022/WT 50x 190613.xlsx", header=None)
+DAT_PATH = Path("data")
+df = pd.read_excel(DAT_PATH / "WT 50x 190613.xlsx", header=None)
 
 # %%
 # Get the light intensities
-intens = pd.read_excel(dir_path + "/nondisclose_data/appel2022/Lightintensities.xlsx", header=None, names=["AL", "light_intensity"])
+intens = pd.read_excel(DAT_PATH / "Lightintensities.xlsx", header=None, names=["AL", "light_intensity"])
 intens.loc[:,"AL"] = ["AL"+"{:02d}".format(int(x)) for x in intens.loc[:,"AL"]]
 intens = intens.set_index("AL").loc[:,"light_intensity"]
 intens.head()
