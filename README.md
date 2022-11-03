@@ -18,7 +18,7 @@ Analysis of the *Synechocystis* fluorescence data graciously provided by [Dr. Je
 
 Data collected and provided by Dr. Jens Appel and Prof. Dr. Kirstin Gutekunst
 
-Data Analysis by Tobias Pfennig and Jun. Prof. Anna Matuszyǹska
+Data Analysis by [Tobias Pfennig](https://www.cpbl.rwth-aachen.de/cms/CPBL/Die-Juniorprofessur/Unser/~wljpm/Tobias-Pfennig/) ([@TPfennig](https://gitlab.com/TPfennig)) and [Jun. Prof. Anna Matuszynska](https://www.cpbl.rwth-aachen.de/cms/CPBL/Die-Juniorprofessur/Unser/~sbfpr/Anna-Matuszy-324-ska/) ([@matuszynska](https://gitlab.com/matuszynska))
 
 ## Project status
 
