@@ -239,7 +239,7 @@ for light_condition in ["AL", "FR", "BL"]:
     # Get the time in the protocol where the dark phase ends and determine the mean values there
     dark_end = meta_p.loc[
         np.logical_and(
-            meta_p["light_condition"] == light_condition, meta_p["light_on"] is False
+            meta_p["light_condition"] == light_condition, meta_p["light_on"] == False
         ),
         "end",
     ].iloc[0]
@@ -271,6 +271,10 @@ for light_condition in ["AL", "FR", "BL"]:
             max_values.loc[didx(condition=[light_condition], light_intensity="all")]
             - max_values_null
         )
+
+# Warn if maximal valeus were nulled
+if null_maximal_values:
+    print(f"Maximal values were nulled (average: {mean_dark_end.mean()})")
 
 
 # Test that the max values are indeed maximal anywhere
@@ -322,4 +326,3 @@ df = df.T.sort_index().T
 oxy = pd.read_csv(
     "data/Appel-2023/oxygen_production.csv", header=[0, 1, 2], index_col=[0, 1]
 )
-# %%
