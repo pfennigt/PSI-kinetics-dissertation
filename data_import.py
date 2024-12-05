@@ -77,7 +77,9 @@ intens.loc[:, "AL"] = ["AL" + "{:02d}".format(int(x)) for x in intens.loc[:, "AL
 intens = intens.set_index("AL").loc[:, "light_intensity"]
 
 ## Import the original data
-orig_data = pd.read_excel(dir_path + "/data/20220830_original/WT 50x 190613.xlsx", header=None)
+orig_data = pd.read_excel(
+    dir_path + "/data/20220830_original/WT 50x 190613.xlsx", header=None
+)
 
 # Make a new multiindex for the original data
 light = orig_data.iloc[0, 1:].replace("^[^0-9]*([0-9]+)$", "\\1", regex=True)
@@ -95,9 +97,7 @@ ind = pd.MultiIndex.from_arrays(
 )
 
 # Remove the original column headers and set time as the index
-orig_data = orig_data.iloc[
-    2:,
-]
+orig_data = orig_data.iloc[2:,]
 orig_data = orig_data.dropna(how="any", axis=0)
 orig_data = orig_data.set_index(0)
 orig_data.index.name = "time"
@@ -107,6 +107,7 @@ orig_data.index = (orig_data.index - 9).astype(float).round(3)
 
 # Set the new column multiindex
 orig_data.columns = ind
+
 
 ## Substract the drift of the old data
 def subtract_drift_new(df):
@@ -144,6 +145,7 @@ orig_data = subtract_drift_new(orig_data)
 #####################################
 ###### 2023 Data
 #####################################
+
 
 def get_sample_info_from_name(name):
     # Split the string of sample information into toe separate fields
@@ -192,7 +194,6 @@ _data = []
 for i, data_folder in enumerate(data_folders):
     file_paths = sorted(list((DATA_PATH / data_folder).glob("*/*.CSV")))
     for j, file_path in enumerate(file_paths):
-
         # Read file and select correct columns
         _df = pd.read_csv(file_path, sep=";", skiprows=1)
         _df = _df.loc[
@@ -289,9 +290,7 @@ _max_values.index.names = df_max.index.names
 _max_values = _max_values.sort_index()
 
 if (_max_values < df_max).any():
-    warn(
-        f"{(_max_values < df_max).sum()} samples exceed their measured maximal value"
-    )
+    warn(f"{(_max_values < df_max).sum()} samples exceed their measured maximal value")
 
 
 # Exclude measurements that are tagged in the sample metadata
@@ -319,7 +318,63 @@ for i in rescale_columns:
 df = df.T.sort_index().T
 
 
-## Load the (new) Oxygen data
-oxy = pd.read_csv(
-    "data/oxygen_production.csv", header=[0, 1, 2], index_col=[0, 1]
-)
+#####################################
+###### Oxygen data
+#####################################
+
+oxy = pd.read_csv("data/oxygen_production.csv", header=[0, 1, 2], index_col=[0, 1])
+
+#####################################
+###### FR experiment
+#####################################
+
+FRfile = "data/20241119_FRexperiment/20241119_FRexperiment.xlsx"
+
+_counter = defaultdict(lambda: 0)
+_data = []
+for i in range(len(pd.ExcelFile(FRfile).sheet_names)):
+    file_path = Path(FRfile)
+    _light = str(pd.read_excel(file_path, header=None, sheet_name=i).iloc[0, 2])
+
+    _df = pd.read_excel(file_path, skiprows=1, sheet_name=i)
+
+    _df = _df.loc[
+        :,
+        _df.columns[
+            _df.columns.str.startswith(("time", "PC", "P700", "Fd"))
+        ].sort_values(),
+    ]
+    _df.columns = ["Fd", "P700", "PC", "time"]
+    _df = _df.set_index("time")
+
+    # Set the time of light off as t=0
+    _df.index = (_df.index - 1).astype(float).round(3)
+
+    # Make a new index
+    exp = file_path.parents[0].name
+
+    ind = pd.MultiIndex.from_product(
+        [
+            [exp],
+            ["cpc"],
+            [_light[:2]],
+            [_light[2:]],
+            ["rep" + str(_counter[_light])],
+            ["Fd", "P700", "PC"],
+        ],
+        names=[
+            "experiment",
+            "genotype",
+            "light",
+            "intensity",
+            "replicate",
+            "compound",
+        ],
+    )
+    _counter[_light] += 1
+
+    _df.columns = ind
+
+    _data.append(_df)
+
+df = pd.concat([df] + _data, axis=1)
