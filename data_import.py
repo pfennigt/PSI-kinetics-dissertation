@@ -1,19 +1,10 @@
 # %%
-import itertools
 import re
-import sys
-from datetime import datetime
 from pathlib import Path
-
-import matplotlib as mpl
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from modelbase.ode import Model, Simulator
-from modelbase.ode import ratefunctions as rf
-from scipy import signal
-from scipy.optimize import minimize
 from sklearn.linear_model import LinearRegression
+from warnings import warn
 
 idx = pd.IndexSlice
 
@@ -31,8 +22,10 @@ def select_Multiindex_from_string(select):
 # Path to data
 DATA_PATH = Path("./data/")
 
+experiment_index = pd.read_csv(DATA_PATH / "experiments.csv")
+
 # Setting for nulling the maximal values
-null_maximal_values = True
+null_maximal_values = False
 
 # Set plot colors
 plot_colors = {
@@ -67,12 +60,16 @@ plot_colors["compounds"]["P700+"] = plot_colors["compounds"]["P700"]
 plot_colors["compounds"]["PC_ox"] = plot_colors["compounds"]["P700"]
 
 # Data loading
-## Original data
+
+#####################################
+###### Original data
+#####################################
+
 dir_path = "/home/tobias/University/analysis-appel2022"
 
 # Get the light intensities
 intens = pd.read_excel(
-    dir_path + "/data/Lightintensities.xlsx",
+    dir_path + "/data/20220830_original/Lightintensities.xlsx",
     header=None,
     names=["AL", "light_intensity"],
 )
@@ -80,7 +77,7 @@ intens.loc[:, "AL"] = ["AL" + "{:02d}".format(int(x)) for x in intens.loc[:, "AL
 intens = intens.set_index("AL").loc[:, "light_intensity"]
 
 ## Import the original data
-orig_data = pd.read_excel(dir_path + "/data/WT 50x 190613.xlsx", header=None)
+orig_data = pd.read_excel(dir_path + "/data/20220830_original/WT 50x 190613.xlsx", header=None)
 
 # Make a new multiindex for the original data
 light = orig_data.iloc[0, 1:].replace("^[^0-9]*([0-9]+)$", "\\1", regex=True)
@@ -144,9 +141,9 @@ def subtract_drift_new(df):
 # Correct the drift of the old data
 orig_data = subtract_drift_new(orig_data)
 
-
-## New data
-
+#####################################
+###### 2023 Data
+#####################################
 
 def get_sample_info_from_name(name):
     # Split the string of sample information into toe separate fields
@@ -163,14 +160,14 @@ def get_sample_info_from_name(name):
 
 
 # Get the sample and protocol metadata
-meta_s = pd.read_csv(DATA_PATH / "Appel-2023" / "sample_metadata.csv", skiprows=2)
-meta_p = pd.read_csv(DATA_PATH / "Appel-2023" / "protocol_metadata.csv")
+meta_s = pd.read_csv(DATA_PATH / "sample_metadata.csv", skiprows=2)
+meta_p = pd.read_csv(DATA_PATH / "protocol_metadata.csv")
 
 # Time T=0 is shifted to light off
 meta_p.loc[:, ["start", "end"]] = meta_p.loc[:, ["start", "end"]] - 1
 
 # Read the experimentally measured maximal values
-_max_values = pd.read_csv(DATA_PATH / "Appel-2023" / "maximal_values.csv")
+_max_values = pd.read_csv(DATA_PATH / "maximal_values.csv")
 
 max_values = []
 
@@ -186,14 +183,14 @@ for i, row in _max_values.iterrows():
 max_values = pd.concat(max_values)
 
 # Read the data file names
-data_folders = list(DATA_PATH.glob("Appel-2023/*/*/"))
+data_folders = experiment_index.loc[experiment_index["Measurement_type"] == 2, "Folder"]
 
 _data = []
 
 # Read the new data files
 # Iterate through the folders containing the data to determine the light conditions (assuming all increase)
 for i, data_folder in enumerate(data_folders):
-    file_paths = sorted(list(data_folder.glob("./*.CSV")))
+    file_paths = sorted(list((DATA_PATH / data_folder).glob("*/*.CSV")))
     for j, file_path in enumerate(file_paths):
 
         # Read file and select correct columns
@@ -292,7 +289,7 @@ _max_values.index.names = df_max.index.names
 _max_values = _max_values.sort_index()
 
 if (_max_values < df_max).any():
-    raise ValueError(
+    warn(
         f"{(_max_values < df_max).sum()} samples exceed their measured maximal value"
     )
 
@@ -324,5 +321,5 @@ df = df.T.sort_index().T
 
 ## Load the (new) Oxygen data
 oxy = pd.read_csv(
-    "data/Appel-2023/oxygen_production.csv", header=[0, 1, 2], index_col=[0, 1]
+    "data/oxygen_production.csv", header=[0, 1, 2], index_col=[0, 1]
 )
