@@ -401,19 +401,55 @@ def fit_modelall(
 
 
 # Define the labels to use in the plots
-plot_labels = {
+plot_lines = {
     "experiment":{
-        "PC": "PC$_{ox}$",
-        "P700": "P700$^{+}$",
-        "Fd": "Fd$_{ox}$",
+        "PC": {
+            "label": "PC$_{ox}$",
+            "color": "orange",
+            "ls": "solid"
+        },
+        "P700": {
+            "label": "P700$^{+}$",
+            "color": "blue",
+            "ls": "solid"
+        },
+        "Fd": {
+            "label": "Fd$_{ox}$",
+            "color": "brown",
+            "ls": "solid"
+        },
     },
     "simulation":{
-        "PC_ox": "sim: PC$_{ox}$",
-        "P700+": "sim: P700$^{+}$",
-        "Fd": "sim: Fd$_{ox}$",
-        "PQH2": "sim: PQH$_{2}$",
-        "PCpb_ox": "sim: pre-bound PC$_{ox}",
-        "PCfree_ox": "sim: free PC$_{ox}"
+        "PC_ox": {
+            "label": "sim: PC$_{ox}$",
+            "color": "red",
+            "ls": "dashed"
+        },
+        "P700+": {
+            "label": "sim: P700$^{+}$",
+            "color": "purple",
+            "ls": "dashed"
+        },
+        "Fd": {
+            "label": "sim: Fd$_{ox}$",
+            "color": "brown",
+            "ls": "dashed"
+        },
+        "PQH2": {
+            "label": "sim: PQH$_{2}$",
+            "color": "green",
+            "ls": "dotted"
+        },
+        "PCpb_ox": {
+            "label": "sim: pre-bound PC$_{ox}",
+            "color": "black",
+            "ls": "dotted"
+        },
+        "PCfree_ox": {
+            "label": "sim: free PC$_{ox}",
+            "color": "gray",
+            "ls": "dotted"
+        },
     },
 }
 
@@ -431,6 +467,8 @@ def plot_model_and_data(
     legend=True,
     fittext=True,
     axlabels=True,
+    data_compounds=["PC", "P700"],
+    sim_compounds=['PC_ox', 'P700+', 'Fd', 'PQH2'],
 ):  # , colors=plot_colors["compounds"]):
     # Simulate
     s = parafun(list(opt_param.values()), m, cur_model)
@@ -458,12 +496,24 @@ def plot_model_and_data(
         df_data.columns = df_data.columns.get_level_values(-1)
 
     # Plot the data first
-    ax.plot(df_data, label=[plot_labels["experiment"][x] for x in df_data.columns])
-    ax.plot(
-        t + plot_range[0],
-        s.get_results_df(),
-        label=[plot_labels["simulation"][x] for x in s.model.compounds],
-    )
+    for cmp in data_compounds:
+        if cmp in df_data.columns:
+            ax.plot(
+                df_data[cmp],
+                label=plot_lines["experiment"][cmp]["label"],
+                color=plot_lines["experiment"][cmp]["color"],
+                ls=plot_lines["experiment"][cmp]["ls"],
+                )
+    sim = s.get_full_results_df()
+    for cmp in sim_compounds:
+        if cmp in sim.columns:
+            ax.plot(
+                t + plot_range[0],
+                sim[cmp],
+                label=plot_lines["simulation"][cmp]["label"],
+                color=plot_lines["simulation"][cmp]["color"],
+                ls=plot_lines["simulation"][cmp]["ls"],
+            )
     if legend:
         ax.legend()
 
