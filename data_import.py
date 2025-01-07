@@ -194,6 +194,10 @@ _data = []
 # Iterate through the folders containing the data to determine the light conditions (assuming all increase)
 for i, data_folder in enumerate(data_folders):
     file_paths = sorted(list((DATA_PATH / data_folder).glob("*/*.CSV")))
+    
+    # Counter to facilitate counting the files per folder and assigning a light intensity
+    file_counter = defaultdict(lambda:0)
+
     for j, file_path in enumerate(file_paths):
         # Read file and select correct columns
         _df = pd.read_csv(file_path, sep=";", skiprows=1)
@@ -215,7 +219,8 @@ for i, data_folder in enumerate(data_folders):
         geno, cond, rep = get_sample_info_from_name(file_path.parents[0].name)
 
         # The light intensity information is not given, take the file number for now
-        light = str(j)
+        light = str(file_counter[file_path.parent])
+        file_counter[file_path.parent]+=1
 
         ind = pd.MultiIndex.from_product(
             [[exp], [geno], [cond], [light], ["rep" + rep], ["Fd", "P700", "PC"]],
