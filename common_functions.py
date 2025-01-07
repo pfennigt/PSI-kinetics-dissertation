@@ -266,91 +266,6 @@ def fit_model(
     return fit, opt_param, opt_res
 
 
-# Plot together with the data
-def plot_model_and_data(
-    m,
-    fit,
-    opt_param,
-    opt_res,
-    df,
-    cur_model,
-    plot_range,
-    parafun,
-    ax=None,
-    legend=True,
-    fittext=True,
-    axlabels=True,
-):
-    # Simulate
-    s = parafun(list(opt_param.values()), m, cur_model)
-    t, y = s.simulate(np.diff(plot_range))
-
-    if ax is None:
-        fig, ax = plt.subplots()
-    else:
-        fig = ax.figure
-
-    if cur_model[-1] == "mean":
-        df_data = (
-            df.loc[
-                plot_range[0] : plot_range[1],
-                didx(*cur_model[:-1], replicate=slice(None), compound=["PC", "P700"]),
-            ]
-            .T.groupby("compound")
-            .mean()
-            .T
-        )
-    else:
-        df_data = df.loc[
-            plot_range[0] : plot_range[1], didx(*cur_model, compound=["PC", "P700"])
-        ]
-        df_data.columns = df_data.columns.get_level_values(-1)
-
-    ax.plot(df_data, label=["P700$^{+}$", "PC$_{ox}$"])
-    ax.plot(
-        t + plot_range[0],
-        s.get_results_df(),
-        label=["sim: PQH$_2$", "sim: PC$_{ox}$", "sim: P700$^{+}$"],
-    )
-    if legend:
-        ax.legend()
-
-    if fittext:
-        # Put opt parameters in plot
-        props = dict(boxstyle="round", facecolor="white", alpha=0.5)
-        restext_fmt = f"%{np.max([len(x) for x in opt_param.keys()] + [9])}s: "
-        restext = [(restext_fmt + "%.3f") % (k, v) for k, v in opt_param.items()]
-        restext = "\n".join(restext)
-        restext += "\n\n"
-        restext += "\n".join(
-            [
-                (restext_fmt + "%s") % (k, v if k != "residuals" else "%.2e" % v)
-                for k, v in opt_res.items()
-            ]
-        )
-
-        ax.text(
-            1.02,
-            0.97,
-            restext,
-            transform=ax.transAxes,
-            fontsize=10,
-            verticalalignment="top",
-            bbox=props,
-            fontfamily="monospace",
-        )
-
-    if axlabels:
-        ax.set_xlabel("Time [s]")
-        ax.set_ylabel("Concentration [µM]")
-
-    # msg = "SUCCESS" if fit.success else "FAILED"
-    # msg += f" {fit.message}"
-    # print(msg)
-
-    return fig, ax
-
-
 ### Fitting multiple datasets with a single parameter set
 def parametrise_and_residuals_allscaled(
     p, df, resid_kwargs, x0, models, p_keys, parafun
@@ -485,6 +400,22 @@ def fit_modelall(
     return fit, opt_param, opt_res
 
 
+# Define the labels to use in the plots
+plot_labels = {
+    "experiment":{
+        "PC": "PC$_{ox}$",
+        "P700": "P700$^{+}$",
+        "Fd": "Fd$_{ox}$",
+    },
+    "simulation":{
+        "PC_ox": "sim: PC$_{ox}$",
+        "P700+": "sim: P700$^{+}$",
+        "Fd": "sim: Fd$_{ox}$",
+        "PCpb_ox": "sim: pre-bound PC$_{ox}",
+        "PQH2": "sim: PQH$_{2}$",
+    },
+}
+
 # Plot together with the data
 def plot_model_and_data(
     m,
@@ -526,11 +457,11 @@ def plot_model_and_data(
         df_data.columns = df_data.columns.get_level_values(-1)
 
     # Plot the data first
-    ax.plot(df_data, label=["P700$^{+}$", "PC$_{ox}$"])
+    ax.plot(df_data, label=[plot_labels["experiment"][x] for x in df_data.columns])
     ax.plot(
         t + plot_range[0],
         s.get_results_df(),
-        label=["sim: PQH$_2$", "sim: PC$_{ox}$", "sim: P700$^{+}$"],
+        label=[plot_labels["simulation"][x] for x in s.model.compounds],
     )
     if legend:
         ax.legend()
