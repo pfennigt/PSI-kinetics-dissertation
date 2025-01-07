@@ -411,8 +411,9 @@ plot_labels = {
         "PC_ox": "sim: PC$_{ox}$",
         "P700+": "sim: P700$^{+}$",
         "Fd": "sim: Fd$_{ox}$",
-        "PCpb_ox": "sim: pre-bound PC$_{ox}",
         "PQH2": "sim: PQH$_{2}$",
+        "PCpb_ox": "sim: pre-bound PC$_{ox}",
+        "PCfree_ox": "sim: free PC$_{ox}"
     },
 }
 
