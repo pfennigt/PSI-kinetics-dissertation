@@ -305,21 +305,6 @@ for exclusion in meta_s.loc[meta_s.loc[:, "type"] == "exclusion", :].iterrows():
         df.loc[:, select_Multiindex_from_string(exclusion[1]["index"])].columns, axis=1
     )
 
-# Transform the data into concentrations
-# According to J. Appel the rescale factors to µM are 0.064 (P700) and 0.254 (PC)
-rescale_columns = {
-    "PC": {"which": didx(compound=["PC"]), "value": 0.254},  # [µM AU^-1]
-    "P700": {"which": didx(compound=["P700"]), "value": 0.064},  # [µM AU^-1]
-}
-
-for i in rescale_columns:
-    df.loc[:, rescale_columns[i]["which"]] = (
-        df.loc[:, rescale_columns[i]["which"]] * rescale_columns[i]["value"]
-    )
-    max_values.loc[rescale_columns[i]["which"]] = (
-        max_values.loc[rescale_columns[i]["which"]] * rescale_columns[i]["value"]
-    )
-
 # Sort the column index
 df = df.T.sort_index().T
 
@@ -383,4 +368,27 @@ for i in range(len(pd.ExcelFile(FRfile).sheet_names)):
 
     _data.append(_df)
 
+# Add to data object
 df = pd.concat([df] + _data, axis=1)
+
+
+# Zero the data to the last 100 ms of the dark phase
+df.loc[:, didx("20241119_FRexperiment")] = df.loc[:, didx("20241119_FRexperiment")] - df.loc[:, didx("20241119_FRexperiment")] .loc[6.9:7,:].mean(axis=0)
+
+# Convert the data into concentrations
+# According to J. Appel the rescale factors to µM are 0.064 (P700) and 0.254 (PC)
+rescale_columns = {
+    "PC": {"which": didx(compound=["PC"]), "value": 0.254},  # [µM AU^-1]
+    "P700": {"which": didx(compound=["P700"]), "value": 0.064},  # [µM AU^-1]
+}
+
+for i in rescale_columns:
+    df.loc[:, rescale_columns[i]["which"]] = (
+        df.loc[:, rescale_columns[i]["which"]] * rescale_columns[i]["value"]
+    )
+    max_values.loc[rescale_columns[i]["which"]] = (
+        max_values.loc[rescale_columns[i]["which"]] * rescale_columns[i]["value"]
+    )
+
+# Sort the index
+df = df.T.sort_index().T
