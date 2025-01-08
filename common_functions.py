@@ -125,12 +125,12 @@ def residuals(s, df, opt_weights):
         return np.nan
     else:
         try:
-            y = s.get_results_df().loc[:, df.columns]
+            y = s.get_full_results_df().loc[:, df.columns]
             diff = (df - y) * opt_weights
         except:
             print("df", df)
             print("y", y)
-            print("s", s.get_results_df().head())
+            print("s", s.get_full_results_df().head())
             raise ValueError("Error in df or y")
         return np.mean((diff**2).to_numpy().flatten(), axis=None)
 
