@@ -11,10 +11,67 @@ import pandas as pd
 from pandas.core.indexing import _IndexSlice
 from scipy.optimize import minimize
 
+from pathlib import Path
+
+from sympy import Symbol, Expr
+
+from modelbase.ode import Model, Simulator
+
 fig: Figure
 ax: Axes
 
 idx: _IndexSlice = pd.IndexSlice
+
+# Import the data params
+# Parameters estimated for each data set
+data_params = pd.read_csv(Path("results/data_params.csv"), index_col=0, header=list(range(5)))
+
+# Parameters estimated across parameters
+common_params = pd.read_csv(Path("results/common_params.csv"), index_col=0, header=0).iloc[:,0]
+
+# Define the get_data_params function
+def _as_float(x):
+    if isinstance(x, (float, int, np.int64, np.int32)):
+        return float(x)
+    elif isinstance(x, pd.Series):
+        if len(x)==1:
+            return float(x.iloc[0])
+        else:
+            raise ValueError(f"x is a pd.Series with length {len(x)}")
+    else:
+        raise ValueError(f"x has an unexpected type {type(x)}")
+
+def get_data_params(key, index, data_params=data_params):
+    # Function for getting the data params and defaulting to using mean values if none is found
+    if not isinstance(index, tuple):
+        raise ValueError(f"index must be a tube generated from idx, not {type(index)}")
+
+    # Try getting the requested value
+    try:
+        res = _as_float(data_params.loc[key, index])
+
+        if not isinstance(res, float):
+            raise ValueError(f"lookup value has the wrong type {type(res)}: {res}")
+
+        if np.isnan(res):
+            # If the values couldn't be calculated, try getting the mean across all replicates
+            index = idx[*index[:-1], "mean"]
+
+            res = data_params.loc[key, index]
+            if np.isnan(res):
+                # If the mean across the replicates isn't available, use the mean across all light intensities
+                index = idx[*index[:-2], "mean", "mean"]
+                res = data_params.loc[key, index]
+                if not np.isnan(res):
+                    return res
+                else:
+                    raise ValueError("no data_params with the requested key could be found")
+            else:
+                return res
+        else:
+            return res
+    except KeyError as e:
+        print(f"requested key {e} not found at the required index position")
 
 # Generate an index with default values for unstated-fields
 def didx(
@@ -115,6 +172,174 @@ def plot_sub(
                 pass
     return fig, axes
 
+# Defining a model
+_empty_index = pd.MultiIndex(
+    levels=[[],[],[],[],[],[]],
+    codes=[[],[],[],[],[],[]],
+    names=['experiment', 'genotype', 'light', 'intensity', 'replicate', 'parameter'], 
+    )
+
+class KLASmodel():
+    def __init__(self):
+        self.model = Model()
+        self.elements = {
+            "common": {
+                "fixed_parameters": pd.Series(),
+                "fixed_initial_concentrations": pd.Series(),
+                "varied_parameters": pd.Series(),
+                "varied_initial_concentrations": pd.Series(),
+            },
+            "data-dependent": {
+                "fixed_parameters": pd.Series(index=_empty_index),
+                "fixed_initial_concentrations": pd.Series(index=_empty_index),
+                "varied_parameters": pd.Series(index=_empty_index),
+                "varied_initial_concentrations": pd.Series(index=_empty_index),
+            }
+        }
+        self.parsed_elements: dict | None = None
+
+# Order in which the element types should be parsed by the optimisation function
+_parse_order={
+    "element_type": ["common", "data-dependent"],
+    "varied": ["varied_parameters", "varied_initial_concentrations"],
+    "fixed": ["fixed_parameters", "fixed_initial_concentrations"]
+}
+
+def set_element_names(klas_model:KLASmodel):
+    # Set parsed_elements as a dict
+    klas_model.parsed_elements = {}
+
+    # Get the names of the elements to set an order
+    for elem_variation in ["varied", "fixed"]:
+        # Set the order in which the elements of a model should be parsed and are expected to be parsed
+        _element_names = []
+        _element_types = []
+
+        for elem_type in _parse_order["element_type"]:
+            for elem in _parse_order[elem_variation]:
+                if elem_type == "common":
+                    _names = list(klas_model.elements["common"][elem].index)
+                elif elem_type == "data-dependent":
+                    _names = list(set(klas_model.elements["data-dependent"][elem].index.get_level_values(-1)))
+                if len(_names) > 0:
+                    _element_names.extend(pd.MultiIndex.from_product([[elem_type], [elem], _names]))
+                    _element_types.extend(np.repeat("_".join(elem.split("_")[1:]), len(_names)))
+
+        klas_model.parsed_elements[elem_variation] = pd.Series(
+            _element_types,
+            pd.MultiIndex.from_tuples(_element_names)
+        )
+
+def get_elements(klas_model:KLASmodel, current_model_index, elem_variation, as_series=False):
+    if klas_model.parsed_elements is None:
+        raise RuntimeError("please use set_element_names on this model first")
+    # Get the elements of a klas model in the expected order
+    elements = []
+    for (elem_type, elem, param), total_type in klas_model.parsed_elements[elem_variation].items():
+        if elem_type == "common":
+            elements.append(klas_model.elements["common"][elem][param])
+        elif elem_type == "data-dependent":
+            elements.append(klas_model.elements["data-dependent"][elem][idx[*current_model_index,param]])
+    if as_series:
+        return pd.Series(elements, klas_model.parsed_elements[elem_variation].index.get_level_values(-1))
+    else:
+        return elements
+
+
+def evaluate_varied_parameter(value, current_model_index=None):
+    # Evaluate the value of a variad parameter that might include symbols
+
+    # If the value doesn't include symbols, return it
+    if isinstance(value, (int,float,np.integer, np.floating)):
+        return value
+    # If the value includes symbols, find them in hte data_params and evaluate the value
+    elif isinstance(value, (Symbol, Expr)):
+        _symbols = {symb: get_data_params(symb.name, current_model_index) for symb in list(value.free_symbols)}
+        return float(value.evalf(subs=_symbols))
+    else:
+        raise ValueError(f"unknown value type: {type(value)}")
+        
+
+def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type, current_model_index=None, all_model_indexes=None):
+    # Add a parameter or initial concentration that may include symbols
+
+    # If the value doesn't include symbols, add it to the appropriate parameters dict
+    if isinstance(value, (int,float,np.integer, np.floating)):
+        # If the element is a parameter, add it to the model
+        if element_type in ["varied_parameters",  "fixed_parameters"]:
+            klas_model.model.add_parameter(name, value)
+        klas_model.elements["common"][element_type][name] = value
+        return klas_model
+    
+    # If the value includes symbols, find them in the data_params and evaluate the value
+    elif isinstance(value, (Symbol, Expr)):
+        if current_model_index is not None:
+            val = evaluate_varied_parameter(value, current_model_index)
+            if element_type in ["varied_parameters",  "fixed_parameters"]:
+                klas_model.model.add_parameter(name, val)
+            klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
+            return klas_model
+        # If the value should be evaluated for multiple models, add each one to the parameters
+        elif all_model_indexes is not None:
+            for i, current_model_index in enumerate(all_model_indexes):
+                val = evaluate_varied_parameter(value, current_model_index)
+                klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
+                # If the element is a parameter, add it to the model, exemplary with the first value
+                if i==0 and element_type in ["varied_parameters",  "fixed_parameters"]:
+                    klas_model.model.add_parameter(name, val)
+            return klas_model
+        else:
+            raise ValueError("either the index for the current model or all models must be provided")
+    else:
+        raise ValueError(f"unknown value type: {type(value)}")
+
+# Functions to add parameters and initial values
+def add_varied_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
+    return _add_possibly_varied_element(klas_model, name, value, "varied_parameters", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+
+def add_varied_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
+    return _add_possibly_varied_element(klas_model, name, value, "varied_initial_concentrations", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+
+def add_fixed_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_parameters", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+
+def add_fixed_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+
+# Parameterise and initialise a model given a list of new elements
+def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params):
+    # Copy the model to modify
+    m = klas_model.model.copy()
+
+    # Get the parsed elements and annotate them
+    parsed_elements = pd.Series(p, index=klas_model.parsed_elements["varied"].index.get_level_values(-1))
+
+    # Split the parsed elements into parameters and initial concentrations
+    parsed_parameters = parsed_elements[klas_model.parsed_elements["varied"].values == "parameters"]
+    parsed_initial_concentrations = parsed_elements[klas_model.parsed_elements["varied"].values == "initial_concentrations"]
+
+    # Get the fixed initial concentrations
+    fixed_elements = pd.Series(
+        get_elements(klas_model, current_model_index, "fixed"),
+        index=klas_model.parsed_elements["fixed"].index.get_level_values(-1)
+    )
+    fixed_parameters = fixed_elements[klas_model.parsed_elements["fixed"].values == "parameters"]
+    fixed_initial_concentrations = fixed_elements[klas_model.parsed_elements["fixed"].values == "initial_concentrations"]
+
+    # Set all parameters to update
+    parameters = pd.concat([fixed_parameters, parsed_parameters])
+
+    # Set all initial concentrations
+    initial_concentrations = pd.concat([fixed_initial_concentrations, parsed_initial_concentrations])
+
+    # Update the model with the parsed parameters
+    m.update_parameters(parameters.to_dict())
+
+    # Initialise the simulator
+    s=Simulator(m)
+    s.initialise(initial_concentrations.to_dict())
+
+    return s
 
 ### Fitting single datasets
 
@@ -135,8 +360,8 @@ def residuals(s, df, opt_weights):
         return np.mean((diff**2).to_numpy().flatten(), axis=None)
 
 
-def parametrise_and_residuals(p, m, df, resid_kwargs, cur_model, parafun):
-    s = parafun(p, m, cur_model)
+def parametrise_and_residuals(p, klas_model, df, resid_kwargs, current_model_index):
+    s = parameterise_model(p, klas_model, current_model_index)
 
     resid = residuals(s, df, **resid_kwargs)
     if resid is np.nan:
@@ -145,19 +370,19 @@ def parametrise_and_residuals(p, m, df, resid_kwargs, cur_model, parafun):
 
 
 def minimise_modelresid(
-    m, df, x0, resid_kwargs, cur_model, parafun, opt_kwargs={}, minfun=minimize
+    m, df, x0, resid_kwargs, cur_model, opt_kwargs={}, minfun=minimize
 ):
     return minfun(
         fun=parametrise_and_residuals,
         x0=x0,
-        args=(m, df, resid_kwargs, cur_model, parafun),
+        args=(m, df, resid_kwargs, cur_model),
         **opt_kwargs,
     )
 
 
-def parametrise_and_residuals_scaled(p, m, df, resid_kwargs, cur_model, x0, parafun):
+def parametrise_and_residuals_scaled(p, klas_model, df, resid_kwargs, current_model_index, x0):
     p_scaled = p * x0
-    s = parafun(p_scaled, m, cur_model)
+    s = parameterise_model(p_scaled, klas_model, current_model_index)
     resid = residuals(s, df, **resid_kwargs)
     if resid is np.nan:
         print("MODEL FAILURE, parameters:\n", p)
@@ -173,7 +398,7 @@ def scale_bounds(bounds, x0, scale):
 
 
 def minimise_modelresid_scaled(
-    m, df, x0, resid_kwargs, cur_model, parafun, opt_kwargs={}, minfun=minimize
+    klas_model, df, x0, resid_kwargs, current_model_index, opt_kwargs={}, minfun=minimize
 ):
     scale = 0.01
 
@@ -185,7 +410,7 @@ def minimise_modelresid_scaled(
         fit = minfun(
             fun=parametrise_and_residuals_scaled,
             x0=np.full(len(x0), scale),
-            args=(m, df, resid_kwargs, cur_model, np.array(x0) / scale, parafun),
+            args=(klas_model, df, resid_kwargs, current_model_index, np.array(x0) / scale),
             **opt_kwargs,
         )
     else:
@@ -195,7 +420,7 @@ def minimise_modelresid_scaled(
 
         fit = minfun(
             func=parametrise_and_residuals_scaled,
-            args=(m, df, resid_kwargs, cur_model, np.array(x0) / scale, parafun),
+            args=(klas_model, df, resid_kwargs, current_model_index, np.array(x0) / scale),
             **opt_kwargs,
         )
     fit.x = fit.x * np.array(x0) / scale
@@ -204,22 +429,21 @@ def minimise_modelresid_scaled(
 
 def fit_model(
     df,
-    m,
+    klas_model,
     start_vals,
     resid_kwargs,
-    cur_model,
+    current_model_index,
     opt_kwargs,
-    parafun,
     fit_range=[None, None],
     fitfun=minimise_modelresid,
     minfun=minimize,
 ):
     # Either select a replicate or the mean of all
-    if cur_model[-1] == "mean":
+    if current_model_index[-1] == "mean":
         df_data = (
             df.loc[
                 fit_range[0] : fit_range[1],
-                didx(*cur_model[:-1], replicate=slice(None), compound=["PC", "P700"]),
+                didx(*current_model_index[:-1], replicate=slice(None), compound=["PC", "P700"]),
             ]
             .T.groupby("compound")
             .mean()
@@ -227,7 +451,7 @@ def fit_model(
         )
     else:
         df_data = df.loc[
-            fit_range[0] : fit_range[1], didx(*cur_model, compound=["PC", "P700"])
+            fit_range[0] : fit_range[1], didx(*current_model_index, compound=["PC", "P700"])
         ]
         df_data.columns = df_data.columns.get_level_values(-1)
 
@@ -239,28 +463,26 @@ def fit_model(
 
     df_data = df_data.rename(rename_map, axis=1)
     fit = fitfun(
-        m=m,
+        klas_model=klas_model,
         df=df_data,
-        x0=list(start_vals.values()),
+        x0=list(start_vals.values),
         resid_kwargs=resid_kwargs,
-        cur_model=cur_model,
-        parafun=parafun,
+        current_model_index=current_model_index,
         opt_kwargs=opt_kwargs,
         minfun=minfun,
     )
-    opt_param = {k: v for k, v in zip(start_vals.keys(), fit.x)}
+    opt_param = pd.Series(fit.x, index = start_vals.index) # {k: v for k, v in zip(start_vals.keys(), fit.x)}
 
     # Separately evaluate the fit (independently from resid_kwargs)
     opt_res = {}
     opt_res["success"] = fit.success
     opt_res["iterations"] = fit.nit
     opt_res["residuals"] = parametrise_and_residuals(
-        p=list(opt_param.values()),
-        m=m,
+        p=list(opt_param.values),
+        klas_model=klas_model,
         df=df_data,
         resid_kwargs={"opt_weights": pd.Series({"PC_ox": 1, "P700+": 2})},
-        cur_model=cur_model,
-        parafun=parafun,
+        current_model_index=current_model_index,
     )
 
     return fit, opt_param, opt_res
@@ -268,7 +490,7 @@ def fit_model(
 
 ### Fitting multiple datasets with a single parameter set
 def parametrise_and_residuals_allscaled(
-    p, df, resid_kwargs, x0, models, p_keys, parafun
+    p, df, resid_kwargs, x0, models, p_keys
 ):
     resids = pd.Series({k: np.nan for k in list(models.keys())}, dtype="float64")
     p_scaled = p * x0
@@ -305,14 +527,13 @@ def parametrise_and_residuals_allscaled(
             df=cur_df,
             resid_kwargs=resid_kwargs,
             cur_model=cur_model,
-            parafun=parafun,
         )
 
     return resids.mean()
 
 
 def minimise_modelresid_allscaled(
-    df, x0, models, resid_kwargs, parafun, opt_kwargs={}, minfun=minimize
+    df, x0, models, resid_kwargs, opt_kwargs={}, minfun=minimize
 ):
     scale = 0.01
 
@@ -332,7 +553,6 @@ def minimise_modelresid_allscaled(
                 np.array(list(x0.values())) / scale,
                 models,
                 list(x0.keys()),
-                parafun,
             ),
             **opt_kwargs,
         )
@@ -347,7 +567,6 @@ def minimise_modelresid_allscaled(
                 np.array(list(x0.values())) / scale,
                 models,
                 list(x0.keys()),
-                parafun,
             ),
             **opt_kwargs,
         )
@@ -362,7 +581,6 @@ def fit_modelall(
     models,
     resid_kwargs,
     opt_kwargs,
-    parafun,
     fit_range=[None, None],
     fitfun=minimise_modelresid_allscaled,
     minfun=minimize,
@@ -377,7 +595,6 @@ def fit_modelall(
         x0=start_vals,
         models=models,
         resid_kwargs=resid_kwargs,
-        parafun=parafun,
         opt_kwargs=opt_kwargs,
         minfun=minfun,
     )
@@ -394,7 +611,6 @@ def fit_modelall(
         x0=1,
         models=models,
         p_keys=list(start_vals.keys()),
-        parafun=parafun,
     )
 
     return fit, opt_param, opt_res
@@ -455,14 +671,13 @@ plot_lines = {
 
 # Plot together with the data
 def plot_model_and_data(
-    m,
+    klas_model:KLASmodel,
     fit,
     opt_param,
     opt_res,
     df,
-    cur_model,
+    current_model_index,
     plot_range,
-    parafun,
     ax=None,
     legend=True,
     fittext=True,
@@ -471,7 +686,7 @@ def plot_model_and_data(
     sim_compounds=['PC_ox', 'P700+', 'Fd', 'PQH2'],
 ):  # , colors=plot_colors["compounds"]):
     # Simulate
-    s = parafun(list(opt_param.values()), m, cur_model)
+    s = parameterise_model(list(opt_param.values), klas_model, current_model_index, data_params=data_params)
     t, y = s.simulate(np.diff(plot_range))
 
     if ax is None:
@@ -479,11 +694,11 @@ def plot_model_and_data(
     else:
         fig = ax.figure
 
-    if cur_model[-1] == "mean":
+    if current_model_index[-1] == "mean":
         df_data = (
             df.loc[
                 plot_range[0] : plot_range[1],
-                didx(*cur_model[:-1], replicate=slice(None), compound=["PC", "P700"]),
+                didx(*current_model_index[:-1], replicate=slice(None), compound=["PC", "P700"]),
             ]
             .T.groupby("compound")
             .mean()
@@ -491,7 +706,7 @@ def plot_model_and_data(
         )
     else:
         df_data = df.loc[
-            plot_range[0] : plot_range[1], didx(*cur_model, compound=["PC", "P700"])
+            plot_range[0] : plot_range[1], didx(*current_model_index, compound=["PC", "P700"])
         ]
         df_data.columns = df_data.columns.get_level_values(-1)
 
@@ -556,7 +771,6 @@ def plot_model_and_dataall(
     df,
     models,
     plot_range,
-    parafun,
     fit_range=[None, None],
     insert=True,
     plot_range2=None,
@@ -601,7 +815,6 @@ def plot_model_and_dataall(
             df=cur_df,
             resid_kwargs={"opt_weights": pd.Series({"PC_ox": 1, "P700+": 2})},
             cur_model=cur_model,
-            parafun=parafun,
         )
 
         # Plot together with the data
@@ -613,7 +826,6 @@ def plot_model_and_dataall(
             df=df,
             cur_model=cur_model,
             plot_range=plot_range,
-            parafun=parafun,
             ax=axes[i],
         )
         if insert and (plot_range2 is not None):
@@ -626,7 +838,6 @@ def plot_model_and_dataall(
                 df=df,
                 cur_model=cur_model,
                 plot_range=plot_range2,
-                parafun=parafun,
                 ax=ax2,
                 legend=False,
                 fittext=False,
