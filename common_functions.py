@@ -423,7 +423,7 @@ def parametrise_and_residuals(p, klas_model, df, resid_kwargs, current_model_ind
     s = parameterise_model(p, klas_model, current_model_index)
 
     resid = residuals(s, df, **resid_kwargs)
-    if resid is np.nan:
+    if np.isnan(resid):
         print("MODEL FAILURE, parameters:\n", p)
     return resid
 
@@ -551,14 +551,14 @@ def fit_model(
 def parametrise_and_residuals_allscaled(
     p, df, klas_model:KLASmodel, resid_kwargs, x0, p_keys
 ):
-    resids = pd.Series({k: np.nan for k in list(klas_model.model_indices)}, dtype="float64")
+    resids = pd.Series(np.nan, index=pd.MultiIndex.from_tuples(klas_model.model_indices), dtype="float64")
     p_scaled = p * x0
 
-    for cur_model in klas_model.model_indices:
+    for cur_model in resids.index:
         cur_p = [
             v
             for k, v in zip(p_keys, p_scaled)
-            if (not isinstance(k, tuple) or k[:-1] == cur_model)
+            if (not isinstance(k[0], str) or k[:-1] == cur_model)
         ]
 
         # Select the data
@@ -577,6 +577,7 @@ def parametrise_and_residuals_allscaled(
         else:
             cur_df = df.loc[:, didx(*cur_model, compound=["PC", "P700"])]
             cur_df.columns = cur_df.columns.get_level_values(-1)
+
 
         rename_map = {f"P700": "P700+", f"PC": "PC_ox"}
         cur_df = cur_df.rename(rename_map, axis=1)
