@@ -180,7 +180,7 @@ _empty_index = pd.MultiIndex(
     )
 
 class KLASmodel():
-    def __init__(self):
+    def __init__(self, model_indices):
         self.model = Model()
         self.elements = {
             "common": {
@@ -199,6 +199,10 @@ class KLASmodel():
         self.parameterisation_elements: dict | None = None
         self.parsed_elements: pd.DataFrame | None = None
 
+        if isinstance(model_indices, tuple):
+            model_indices = [model_indices]
+        self.model_indices = model_indices
+
 # Order in which the element types should be parsed by the optimisation function
 _parse_order={
     "element_type": ["common", "data-dependent"],
@@ -209,9 +213,6 @@ _parse_order={
 def set_element_names(klas_model:KLASmodel):
     # Set parsed_elements as a dict
     klas_model.parameterisation_elements = {}
-
-    # Get the names of elements that will be parsed
-
 
     # Get the types of elements that the model needs for parameterisation
     for elem_variation in ["varied", "fixed"]:
@@ -276,11 +277,6 @@ def get_elements(klas_model:KLASmodel, current_model_index, elem_variation=None,
         return pd.Series(elements, klas_model.parameterisation_elements[elem_variation].index.get_level_values(-1))
     else:
         return elements
-    
-def _make_startvalue_index(klas_model):
-    _index = klas_model.parsed_elements["data_index"].copy()
-    _index.loc[_index.isnull()] = [tuple(np.repeat(None, 5)) for i in range(sum(_index.isnull()))]
-    return pd.MultiIndex.from_tuples(_index)
 
 def _make_startvalue_index(klas_model):
     data_index = klas_model.parsed_elements["data_index"].copy()
@@ -301,7 +297,8 @@ def get_start_values(klas_model:KLASmodel):
 
     return pd.Series(elements, index=_make_startvalue_index(klas_model))
 
-def subset_parsed_values()
+def subset_parsed_values():
+    pass
 
 def evaluate_varied_parameter(value, current_model_index=None):
     # Evaluate the value of a variad parameter that might include symbols
@@ -317,8 +314,13 @@ def evaluate_varied_parameter(value, current_model_index=None):
         raise ValueError(f"unknown value type: {type(value)}")
         
 
-def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type, current_model_index=None, all_model_indexes=None):
+def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type):
     # Add a parameter or initial concentration that may include symbols
+    if len(klas_model.model_indices) == 1:
+        current_model_index = klas_model.model_indices[0]
+    if len(klas_model.model_indices) > 1:
+        current_model_index = None
+        all_model_indexes = klas_model.model_indices
 
     # If the value doesn't include symbols, add it to the appropriate parameters dict
     if isinstance(value, (int,float,np.integer, np.floating)):
@@ -352,16 +354,16 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
 
 # Functions to add parameters and initial values
 def add_varied_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "varied_parameters", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+    return _add_possibly_varied_element(klas_model, name, value, "varied_parameters")
 
 def add_varied_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "varied_initial_concentrations", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+    return _add_possibly_varied_element(klas_model, name, value, "varied_initial_concentrations")
 
 def add_fixed_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "fixed_parameters", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_parameters")
 
 def add_fixed_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations", current_model_index=current_model_index, all_model_indexes=all_model_indexes)
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations")
 
 # Parameterise and initialise a model given a list of new elements
 def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params):
@@ -547,12 +549,12 @@ def fit_model(
 
 ### Fitting multiple datasets with a single parameter set
 def parametrise_and_residuals_allscaled(
-    p, df, resid_kwargs, x0, models, p_keys
+    p, df, klas_model:KLASmodel, resid_kwargs, x0, p_keys
 ):
-    resids = pd.Series({k: np.nan for k in list(models.keys())}, dtype="float64")
+    resids = pd.Series({k: np.nan for k in list(klas_model.model_indices)}, dtype="float64")
     p_scaled = p * x0
 
-    for cur_model in models:
+    for cur_model in klas_model.model_indices:
         cur_p = [
             v
             for k, v in zip(p_keys, p_scaled)
@@ -580,10 +582,10 @@ def parametrise_and_residuals_allscaled(
         cur_df = cur_df.rename(rename_map, axis=1)
         resids.loc[idx[cur_model]] = parametrise_and_residuals(
             p=cur_p,
-            m=models[cur_model],
+            klas_model=klas_model,
             df=cur_df,
             resid_kwargs=resid_kwargs,
-            cur_model=cur_model,
+            current_model_index=cur_model,
         )
 
     return resids.mean()
@@ -597,7 +599,7 @@ def minimise_modelresid_allscaled(
     if "bounds" in opt_kwargs:
         opt_kwargs = opt_kwargs.copy()
         opt_kwargs["bounds"] = scale_bounds(
-            opt_kwargs["bounds"], list(x0.values()), scale
+            opt_kwargs["bounds"], list(x0.values), scale
         )
 
     if minfun is minimize:
@@ -608,7 +610,7 @@ def minimise_modelresid_allscaled(
                 df,
                 klas_model,
                 resid_kwargs,
-                np.array(list(x0.values())) / scale,
+                np.array(list(x0.values)) / scale,
                 list(x0.keys()),
             ),
             **opt_kwargs,
@@ -622,13 +624,13 @@ def minimise_modelresid_allscaled(
                 df,
                 klas_model,
                 resid_kwargs,
-                np.array(list(x0.values())) / scale,
+                np.array(list(x0.values)) / scale,
                 list(x0.keys()),
             ),
             **opt_kwargs,
         )
 
-    fit.x = fit.x * np.array(list(x0.values())) / scale
+    fit.x = fit.x * np.array(list(x0.values)) / scale
     return fit
 
 
