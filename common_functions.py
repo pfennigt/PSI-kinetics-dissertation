@@ -196,7 +196,8 @@ class KLASmodel():
                 "varied_initial_concentrations": pd.Series(index=_empty_index),
             }
         }
-        self.parsed_elements: dict | None = None
+        self.parameterisation_elements: dict | None = None
+        self.parsed_elements: pd.DataFrame | None = None
 
 # Order in which the element types should be parsed by the optimisation function
 _parse_order={
@@ -207,13 +208,16 @@ _parse_order={
 
 def set_element_names(klas_model:KLASmodel):
     # Set parsed_elements as a dict
-    klas_model.parsed_elements = {}
+    klas_model.parameterisation_elements = {}
 
-    # Get the names of the elements to set an order
+    # Get the names of elements that will be parsed
+
+
+    # Get the types of elements that the model needs for parameterisation
     for elem_variation in ["varied", "fixed"]:
         # Set the order in which the elements of a model should be parsed and are expected to be parsed
         _element_names = []
-        _element_types = []
+        _element_categories = []
 
         for elem_type in _parse_order["element_type"]:
             for elem in _parse_order[elem_variation]:
@@ -223,28 +227,81 @@ def set_element_names(klas_model:KLASmodel):
                     _names = list(set(klas_model.elements["data-dependent"][elem].index.get_level_values(-1)))
                 if len(_names) > 0:
                     _element_names.extend(pd.MultiIndex.from_product([[elem_type], [elem], _names]))
-                    _element_types.extend(np.repeat("_".join(elem.split("_")[1:]), len(_names)))
+                    _element_categories.extend(np.repeat("_".join(elem.split("_")[1:]), len(_names)))
 
-        klas_model.parsed_elements[elem_variation] = pd.Series(
-            _element_types,
+        klas_model.parameterisation_elements[elem_variation] = pd.Series(
+            _element_categories,
             pd.MultiIndex.from_tuples(_element_names)
         )
+    
+    # Set the expected identity of parameters being parsed
+    _parsed_element_data_index = []
+    _parsed_element_types = []
+    _parsed_element_names = []
 
-def get_elements(klas_model:KLASmodel, current_model_index, elem_variation, as_series=False):
-    if klas_model.parsed_elements is None:
+    for (elem_type, elem, param), total_type in klas_model.parameterisation_elements["varied"].items():
+        if elem_type == "common":
+            _parsed_element_data_index.append(None)
+            _parsed_element_types.append(elem)
+            _parsed_element_names.append(param)
+        else:
+            _data_index = klas_model.elements[elem_type][elem].loc[idx[:,:,:,:,:,param]].index
+            _parsed_element_data_index.extend(list(_data_index))
+            _parsed_element_types.extend(np.repeat(elem, len(_data_index)))
+            _parsed_element_names.extend(np.repeat(param, len(_data_index)))
+
+    # Set the identity of the parsed elements
+    klas_model.parsed_elements = pd.DataFrame({
+        "data_index": _parsed_element_data_index,
+        "element_type": _parsed_element_types,
+        "element_name": _parsed_element_names
+        })
+    
+def get_elements(klas_model:KLASmodel, current_model_index, elem_variation=None, as_series=False):
+    if elem_variation is None:
+        raise ValueError("Please provide the elem_variation as either 'fixed' or 'varied'")
+
+    if klas_model.parameterisation_elements is None:
         raise RuntimeError("please use set_element_names on this model first")
     # Get the elements of a klas model in the expected order
     elements = []
-    for (elem_type, elem, param), total_type in klas_model.parsed_elements[elem_variation].items():
+
+    for (elem_type, elem, param), total_type in klas_model.parameterisation_elements[elem_variation].items():
         if elem_type == "common":
             elements.append(klas_model.elements["common"][elem][param])
         elif elem_type == "data-dependent":
             elements.append(klas_model.elements["data-dependent"][elem][idx[*current_model_index,param]])
+
     if as_series:
-        return pd.Series(elements, klas_model.parsed_elements[elem_variation].index.get_level_values(-1))
+        return pd.Series(elements, klas_model.parameterisation_elements[elem_variation].index.get_level_values(-1))
     else:
         return elements
+    
+def _make_startvalue_index(klas_model):
+    _index = klas_model.parsed_elements["data_index"].copy()
+    _index.loc[_index.isnull()] = [tuple(np.repeat(None, 5)) for i in range(sum(_index.isnull()))]
+    return pd.MultiIndex.from_tuples(_index)
 
+def _make_startvalue_index(klas_model):
+    data_index = klas_model.parsed_elements["data_index"].copy()
+    data_index.loc[data_index.isnull()] = [tuple(np.repeat(None, 5)) for i in range(sum(data_index.isnull()))]
+
+    _index = pd.DataFrame(klas_model.parsed_elements["element_name"].to_numpy(), index=pd.MultiIndex.from_tuples(data_index))
+    return _index.set_index(0, append=True).index
+
+def get_start_values(klas_model:KLASmodel):
+    elements = []
+
+    for i, (data_index, element_type, element_name) in klas_model.parsed_elements.iterrows():
+        # If the data_index entry is None, the element is common
+        if data_index is None:
+            elements.append(klas_model.elements['common'][element_type][element_name])
+        else:
+            elements.append(klas_model.elements['data-dependent'][element_type].loc[*data_index,element_name])
+
+    return pd.Series(elements, index=_make_startvalue_index(klas_model))
+
+def subset_parsed_values()
 
 def evaluate_varied_parameter(value, current_model_index=None):
     # Evaluate the value of a variad parameter that might include symbols
@@ -312,19 +369,19 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
     m = klas_model.model.copy()
 
     # Get the parsed elements and annotate them
-    parsed_elements = pd.Series(p, index=klas_model.parsed_elements["varied"].index.get_level_values(-1))
+    parsed_elements = pd.Series(p, index=klas_model.parameterisation_elements["varied"].index.get_level_values(-1))
 
     # Split the parsed elements into parameters and initial concentrations
-    parsed_parameters = parsed_elements[klas_model.parsed_elements["varied"].values == "parameters"]
-    parsed_initial_concentrations = parsed_elements[klas_model.parsed_elements["varied"].values == "initial_concentrations"]
+    parsed_parameters = parsed_elements[klas_model.parameterisation_elements["varied"].values == "parameters"]
+    parsed_initial_concentrations = parsed_elements[klas_model.parameterisation_elements["varied"].values == "initial_concentrations"]
 
     # Get the fixed initial concentrations
     fixed_elements = pd.Series(
         get_elements(klas_model, current_model_index, "fixed"),
-        index=klas_model.parsed_elements["fixed"].index.get_level_values(-1)
+        index=klas_model.parameterisation_elements["fixed"].index.get_level_values(-1)
     )
-    fixed_parameters = fixed_elements[klas_model.parsed_elements["fixed"].values == "parameters"]
-    fixed_initial_concentrations = fixed_elements[klas_model.parsed_elements["fixed"].values == "initial_concentrations"]
+    fixed_parameters = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "parameters"]
+    fixed_initial_concentrations = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "initial_concentrations"]
 
     # Set all parameters to update
     parameters = pd.concat([fixed_parameters, parsed_parameters])
@@ -533,7 +590,7 @@ def parametrise_and_residuals_allscaled(
 
 
 def minimise_modelresid_allscaled(
-    df, x0, models, resid_kwargs, opt_kwargs={}, minfun=minimize
+    df, klas_model, x0, resid_kwargs, opt_kwargs={}, minfun=minimize
 ):
     scale = 0.01
 
@@ -549,9 +606,9 @@ def minimise_modelresid_allscaled(
             x0=np.full(len(x0), scale),
             args=(
                 df,
+                klas_model,
                 resid_kwargs,
                 np.array(list(x0.values())) / scale,
-                models,
                 list(x0.keys()),
             ),
             **opt_kwargs,
@@ -563,9 +620,9 @@ def minimise_modelresid_allscaled(
             func=parametrise_and_residuals_allscaled,
             args=(
                 df,
+                klas_model,
                 resid_kwargs,
                 np.array(list(x0.values())) / scale,
-                models,
                 list(x0.keys()),
             ),
             **opt_kwargs,
@@ -577,8 +634,8 @@ def minimise_modelresid_allscaled(
 
 def fit_modelall(
     df,
+    klas_model,
     start_vals,
-    models,
     resid_kwargs,
     opt_kwargs,
     fit_range=[None, None],
@@ -592,8 +649,9 @@ def fit_modelall(
 
     fit = fitfun(
         df=df_data,
+        klas_model=klas_model,
         x0=start_vals,
-        models=models,
+
         resid_kwargs=resid_kwargs,
         opt_kwargs=opt_kwargs,
         minfun=minfun,
@@ -607,9 +665,9 @@ def fit_modelall(
     opt_res["residuals"] = parametrise_and_residuals_allscaled(
         p=list(opt_param.values()),
         df=df_data,
+        klas_model=klas_model,
         resid_kwargs={"opt_weights": pd.Series({"PC_ox": 1, "P700+": 2})},
         x0=1,
-        models=models,
         p_keys=list(start_vals.keys()),
     )
 
