@@ -826,25 +826,32 @@ def plot_model_and_data(
 
 
 def plot_model_and_dataall(
+    klas_model:KLASmodel,
     fit,
     opt_param,
     opt_res,
     df,
-    models,
-    plot_range,
-    fit_range=[None, None],
+    plot_range1,
+    plot_range2,
+    fit_range,
+    ax=None,
+    *,
+    legend=True,
+    fittext=True,
+    axlabels=True,
     insert=True,
-    plot_range2=None,
+    data_compounds=["PC", "P700"],
+    sim_compounds=['PC_ox', 'P700+', 'Fd', 'PQH2'],
 ):
-    fig, axes = plt.subplots(len(models), figsize=(10, 25))
+    fig, axes = plt.subplots(len(klas_model.model_indices), figsize=(10, 25))
 
-    for i, cur_model in enumerate(models):
+    for i, cur_model in enumerate(klas_model.model_indices):
 
-        cur_p = {
-            (k[-1] if isinstance(k, tuple) else k): v
+        cur_p = pd.Series({
+            k:v
             for k, v in opt_param.items()
-            if (not isinstance(k, tuple) or k[:-1] == cur_model)
-        }
+            if (not isinstance(k[0], str) or k[:-1] == cur_model)
+        })
 
         # Select the data for the current plot to calculate the individual residuals
         if cur_model[-1] == "mean":
@@ -871,38 +878,54 @@ def plot_model_and_dataall(
         # Calculate the residuals
         cur_opt_res = opt_res.copy()
         cur_opt_res["residuals"] = parametrise_and_residuals(
-            p=list(cur_p.values()),
-            m=models[cur_model],
+            p=list(cur_p.values),
+            klas_model=klas_model,
             df=cur_df,
             resid_kwargs={"opt_weights": pd.Series({"PC_ox": 1, "P700+": 2})},
-            cur_model=cur_model,
+            current_model_index=cur_model,
         )
+
+
+        #         resids.loc[idx[cur_model]] = parametrise_and_residuals(
+        #     p=cur_p,
+        #     klas_model=klas_model,
+        #     df=cur_df,
+        #     resid_kwargs=resid_kwargs,
+        #     current_model_index=cur_model,
+        # )
 
         # Plot together with the data
         fig, ax = plot_model_and_data(
-            m=models[cur_model],
+            klas_model=klas_model,
             fit=fit,
             opt_param=cur_p,
             opt_res=cur_opt_res,
             df=df,
-            cur_model=cur_model,
-            plot_range=plot_range,
+            current_model_index=cur_model,
+            plot_range=plot_range1,
             ax=axes[i],
+            legend=legend,
+            fittext=fittext,
+            axlabels=axlabels,
+            data_compounds=data_compounds,
+            sim_compounds=sim_compounds,
         )
         if insert and (plot_range2 is not None):
             ax2 = ax.inset_axes([0.3, 0.5, 0.45, 0.45], transform=ax.transAxes)
             fig, ax2 = plot_model_and_data(
-                m=models[cur_model],
+                klas_model=klas_model,
                 fit=fit,
                 opt_param=cur_p,
                 opt_res=cur_opt_res,
                 df=df,
-                cur_model=cur_model,
+                current_model_index=cur_model,
                 plot_range=plot_range2,
                 ax=ax2,
                 legend=False,
                 fittext=False,
                 axlabels=False,
+                data_compounds=data_compounds,
+                sim_compounds=sim_compounds,
             )
     return fig, axes
 
