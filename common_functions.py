@@ -428,7 +428,7 @@ def parametrise_and_residuals(p, klas_model, df, resid_kwargs, current_model_ind
 
     return _parametrise_and_residuals(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights)
 
-@lru_cache # Added LRU cache to potentially optimize performance in multiple-sample optimisation
+@lru_cache(maxsize=128) # Added LRU cache to potentially optimize performance in multiple-sample optimisation, doesn't improve Nelder Mead
 def _parametrise_and_residuals(p, klas_model, df, current_model_index, opt_weights):
     s = parameterise_model(p, klas_model, current_model_index)
 
@@ -742,6 +742,14 @@ plot_lines = {
     },
 }
 
+def simplify_key(key, simplify=True):
+    if isinstance(key, str) or not simplify:
+        return key
+    elif isinstance(key, tuple):
+        return key[-1]
+    else:
+        raise ValueError(f"key must be str or tuple, was {type(key)}")
+
 # Plot together with the data
 def plot_model_and_data(
     klas_model:KLASmodel,
@@ -809,7 +817,7 @@ def plot_model_and_data(
         # Put opt parameters in plot
         props = dict(boxstyle="round", facecolor="white", alpha=0.5)
         restext_fmt = f"%{np.max([len(x) for x in opt_param.keys()] + [9])}s: "
-        restext = [(restext_fmt + "%.3f") % (k, v) for k, v in opt_param.items()]
+        restext = [(restext_fmt + "%.3f") % (simplify_key(k), v) for k, v in opt_param.items()]
         restext = "\n".join(restext)
         restext += "\n\n"
         restext += "\n".join(
