@@ -17,6 +17,9 @@ from sympy import Symbol, Expr
 
 from modelbase.ode import Model, Simulator
 
+from functools import lru_cache
+from static_frame import FrameHE, SeriesHE
+
 fig: Figure
 ax: Axes
 
@@ -412,21 +415,30 @@ def residuals(s, df, opt_weights):
             y = s.get_full_results_df().loc[:, df.columns]
             diff = (df - y) * opt_weights
         except:
-            print("df", df)
-            print("y", y)
+            print("df", df, df.dtypes)
+            print("y", y, y.dtypes)
             print("s", s.get_full_results_df().head())
             raise ValueError("Error in df or y")
         return np.mean((diff**2).to_numpy().flatten(), axis=None)
 
-
 def parametrise_and_residuals(p, klas_model, df, resid_kwargs, current_model_index):
+    _p = tuple(p)
+    _df = FrameHE.from_pandas(df)
+    _opt_weights=SeriesHE.from_pandas(resid_kwargs["opt_weights"])
+
+    return _parametrise_and_residuals(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights)
+
+@lru_cache # Added LRU cache to potentially optimize performance in multiple-sample optimisation
+def _parametrise_and_residuals(p, klas_model, df, current_model_index, opt_weights):
     s = parameterise_model(p, klas_model, current_model_index)
 
-    resid = residuals(s, df, **resid_kwargs)
+    _df = df.to_pandas()
+    _opt_weights = opt_weights.to_pandas()
+
+    resid = residuals(s, _df, opt_weights=_opt_weights)
     if np.isnan(resid):
         print("MODEL FAILURE, parameters:\n", p)
     return resid
-
 
 def minimise_modelresid(
     m, df, x0, resid_kwargs, cur_model, opt_kwargs={}, minfun=minimize
