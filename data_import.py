@@ -66,11 +66,9 @@ plot_colors["compounds"]["PC_ox"] = plot_colors["compounds"]["P700"]
 ###### Original data
 #####################################
 
-dir_path = "/home/tobias/University/analysis-appel2022"
-
 # Get the light intensities
 intens = pd.read_excel(
-    dir_path + "/data/20220830_original/Lightintensities.xlsx",
+    DATA_PATH / "20220830_original/Lightintensities.xlsx",
     header=None,
     names=["AL", "light_intensity"],
 )
@@ -79,7 +77,7 @@ intens = intens.set_index("AL").loc[:, "light_intensity"]
 
 ## Import the original data
 orig_data = pd.read_excel(
-    dir_path + "/data/20220830_original/WT 50x 190613.xlsx", header=None
+    DATA_PATH / "20220830_original/WT 50x 190613.xlsx", header=None
 )
 
 # Make a new multiindex for the original data
