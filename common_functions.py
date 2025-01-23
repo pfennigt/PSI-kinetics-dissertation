@@ -412,7 +412,7 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
 ### Fitting single datasets
 
 
-def residuals(s, df, opt_weights):
+def residuals(s, df, opt_weights, time_weights=None):
     t, y = s.simulate(time_points=df.index)
     if t is None:
         return np.nan
@@ -425,23 +425,32 @@ def residuals(s, df, opt_weights):
             print("y", y, y.dtypes)
             print("s", s.get_full_results_df().head())
             raise ValueError("Error in df or y")
-        return np.mean((diff**2).to_numpy().flatten(), axis=None)
+        
+        # Modify the residuals
+        res = diff**2
+
+        if time_weights is not None:
+            for start, end, weight in time_weights:
+                res.loc[start: end, :] *= weight
+
+        return np.mean(res.to_numpy().flatten(), axis=None)
 
 def parametrise_and_residuals(p, klas_model, df, resid_kwargs, current_model_index):
     _p = tuple(p)
     _df = FrameHE.from_pandas(df)
     _opt_weights=SeriesHE.from_pandas(resid_kwargs["opt_weights"])
+    time_weights = resid_kwargs.get("time_weights")
 
-    return _parametrise_and_residuals(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights)
+    return _parametrise_and_residuals(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights, time_weights=time_weights)
 
 @lru_cache(maxsize=128) # Added LRU cache to potentially optimize performance in multiple-sample optimisation, doesn't improve Nelder Mead
-def _parametrise_and_residuals(p, klas_model, df, current_model_index, opt_weights):
+def _parametrise_and_residuals(p, klas_model, df, current_model_index, opt_weights, time_weights):
     s = parameterise_model(p, klas_model, current_model_index)
 
     _df = df.to_pandas()
     _opt_weights = opt_weights.to_pandas()
 
-    resid = residuals(s, _df, opt_weights=_opt_weights)
+    resid = residuals(s, _df, opt_weights=_opt_weights, time_weights=time_weights)
     if np.isnan(resid):
         print("MODEL FAILURE, parameters:\n", p)
     return resid
@@ -457,7 +466,7 @@ def minimise_modelresid(
     )
 
 @lru_cache(maxsize=128) # Added LRU cache to potentially optimize performance in multiple-sample optimisation, doesn't improve Nelder Mead
-def _parametrise_and_residuals_scaled(p, klas_model, df, current_model_index, opt_weights, x0):
+def _parametrise_and_residuals_scaled(p, klas_model, df, current_model_index, opt_weights, time_weights, x0):
     _x0 = np.array(x0)
     p_scaled = p * _x0
     s = parameterise_model(p_scaled, klas_model, current_model_index)
@@ -465,7 +474,7 @@ def _parametrise_and_residuals_scaled(p, klas_model, df, current_model_index, op
     _df = df.to_pandas()
     _opt_weights = opt_weights.to_pandas()
 
-    resid = residuals(s, _df, opt_weights=_opt_weights)
+    resid = residuals(s, _df, opt_weights=_opt_weights, time_weights=time_weights)
     if np.isnan(resid):
         print("MODEL FAILURE, parameters:\n", p)
     return resid
@@ -474,9 +483,10 @@ def parametrise_and_residuals_scaled(p, klas_model, df, resid_kwargs, current_mo
     _p = tuple(p)
     _df = FrameHE.from_pandas(df)
     _opt_weights=SeriesHE.from_pandas(resid_kwargs["opt_weights"])
+    time_weights = resid_kwargs.get("time_weights")
     _x0=tuple(x0)
 
-    return _parametrise_and_residuals_scaled(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights, x0=_x0)
+    return _parametrise_and_residuals_scaled(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights, time_weights=time_weights, x0=_x0)
 
 # def parametrise_and_residuals_scaled(p, klas_model, df, resid_kwargs, current_model_index, x0):
 #     p_scaled = p * x0
@@ -1035,8 +1045,9 @@ def plot_model_and_dataall(
     sim_compounds=['PC_ox', 'P700+', 'Fd', 'PQH2'],
     insert_data_compounds=["PC", "P700"],
     insert_sim_compounds=['PC_ox', 'P700+'],
+    figsize=(10, 25)
 ):
-    fig, axes = plt.subplots(len(klas_model.model_indices), figsize=(10, 25))
+    fig, axes = plt.subplots(len(klas_model.model_indices), figsize=figsize)
 
     for i, cur_model in enumerate(klas_model.model_indices):
 
