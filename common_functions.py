@@ -458,8 +458,8 @@ def minimise_modelresid(
 
 @lru_cache(maxsize=128) # Added LRU cache to potentially optimize performance in multiple-sample optimisation, doesn't improve Nelder Mead
 def _parametrise_and_residuals_scaled(p, klas_model, df, current_model_index, opt_weights, x0):
-    raise RuntimeError("correct function invoked")
-    p_scaled = p * x0
+    _x0 = np.array(x0)
+    p_scaled = p * _x0
     s = parameterise_model(p_scaled, klas_model, current_model_index)
 
     _df = df.to_pandas()
@@ -474,8 +474,9 @@ def parametrise_and_residuals_scaled(p, klas_model, df, resid_kwargs, current_mo
     _p = tuple(p)
     _df = FrameHE.from_pandas(df)
     _opt_weights=SeriesHE.from_pandas(resid_kwargs["opt_weights"])
+    _x0=tuple(x0)
 
-    return _parametrise_and_residuals_scaled(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights, x0=x0)
+    return _parametrise_and_residuals_scaled(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights, x0=_x0)
 
 # def parametrise_and_residuals_scaled(p, klas_model, df, resid_kwargs, current_model_index, x0):
 #     p_scaled = p * x0
@@ -585,7 +586,7 @@ def fit_model(
     return fit, opt_param, opt_res
 
 def _parametrise_and_residuals_allscaled(cur_model, p_scaled, p_keys, df, klas_model, resid_kwargs):
-    print(cur_model)
+    # print(cur_model)
     cur_p = [
         v
         for k, v in zip(p_keys, p_scaled)
@@ -622,25 +623,80 @@ def _parametrise_and_residuals_allscaled(cur_model, p_scaled, p_keys, df, klas_m
         )
     )
 
+import logging
+formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
+def setup_logger(name, log_file, level=logging.INFO):
+    """To setup as many loggers as you want"""
+
+    logger = logging.getLogger(name)
+    logger.setLevel(level)
+
+    if len(logger.handlers) == 0:
+        handler = logging.FileHandler(log_file)        
+        handler.setFormatter(formatter)
+        logger.addHandler(handler)
+
+    return logger
+
+infoLogger = setup_logger("info", "log.log")
+
 ### Fitting multiple datasets with a single parameter set
+def _parametrise_and_residuals_allscaled_looped(resid_index, p_keys, p_scaled, df, klas_model, resid_kwargs):
+    resids = pd.Series(np.nan, index=pd.MultiIndex.from_tuples(resid_index), dtype="float64")
+    for cur_model in resid_index:
+        cur_p = [
+            v
+            for k, v in zip(p_keys, p_scaled)
+            if (not isinstance(k[0], str) or k[:-1] == cur_model)
+        ]
+
+        # Select the data
+        if cur_model[-1] == "mean":
+            cur_df = (
+                df.loc[
+                    :,
+                    didx(
+                        *cur_model[:-1], replicate=slice(None), compound=["PC", "P700"]
+                    ),
+                ]
+                .T.groupby("compound")
+                .mean()
+                .T
+            )
+        else:
+            cur_df = df.loc[:, didx(*cur_model, compound=["PC", "P700"])]
+            cur_df.columns = cur_df.columns.get_level_values(-1)
+
+
+        rename_map = {f"P700": "P700+", f"PC": "PC_ox"}
+        cur_df = cur_df.rename(rename_map, axis=1)
+        resids.loc[idx[cur_model]] = parametrise_and_residuals(
+            p=cur_p,
+            klas_model=klas_model,
+            df=cur_df,
+            resid_kwargs=resid_kwargs,
+            current_model_index=cur_model,
+        )
+    return resids
+
 def parametrise_and_residuals_allscaled(
     p, df, klas_model:KLASmodel, resid_kwargs, x0, p_keys, n_workers=1, timeout=300
 ):
     p_scaled = p * x0
 
     resid_index=pd.MultiIndex.from_tuples(klas_model.model_indices)
-    resids = pd.Series(np.nan, index=resid_index, dtype="float64")
 
     if n_workers is None or n_workers>1:
+        resids = pd.Series(np.nan, index=resid_index, dtype="float64")
         with pebble.ProcessPool(max_workers=n_workers if n_workers is not None else cpu_count()) as pool:
             future = pool.map(
                 partial(
                     _parametrise_and_residuals_allscaled,
-                    p_scaled=p_scaled,
-                    p_keys=p_keys,
-                    df=df,
-                    klas_model=klas_model,
-                    resid_kwargs=resid_kwargs,
+                        p_scaled=p_scaled,
+                        p_keys=p_keys,
+                        df=df,
+                        klas_model=klas_model,
+                        resid_kwargs=resid_kwargs
                 ),
                 resid_index,
                 timeout=timeout,
@@ -657,46 +713,60 @@ def parametrise_and_residuals_allscaled(
                     break
 
     if n_workers==1:
-        for cur_model in resid_index:
-            cur_p = [
-                v
-                for k, v in zip(p_keys, p_scaled)
-                if (not isinstance(k[0], str) or k[:-1] == cur_model)
-            ]
+        resids = _parametrise_and_residuals_allscaled_looped( 
+            resid_index, 
+            p_keys, 
+            p_scaled, 
+            df, 
+            klas_model, 
+            resid_kwargs
+        )
+    infoLogger.info(resids.mean())
+    return resids.mean()
 
-            # Select the data
-            if cur_model[-1] == "mean":
-                cur_df = (
-                    df.loc[
-                        :,
-                        didx(
-                            *cur_model[:-1], replicate=slice(None), compound=["PC", "P700"]
-                        ),
-                    ]
-                    .T.groupby("compound")
-                    .mean()
-                    .T
-                )
-            else:
-                cur_df = df.loc[:, didx(*cur_model, compound=["PC", "P700"])]
-                cur_df.columns = cur_df.columns.get_level_values(-1)
+# Multithreaded version of the optimisation that breaks the load into multile larger chunks
+def parametrise_and_residuals_allscaled_multithread(p, df, klas_model:KLASmodel, resid_kwargs, x0, p_keys, n_workers=1, timeout=300):
+    n_workers = n_workers if n_workers is not None else cpu_count()
+    p_scaled = p * x0
+
+    resid_index=pd.MultiIndex.from_tuples(klas_model.model_indices)
+    resids = []
+
+    resid_index_groups = np.array_split(resid_index, n_workers)
 
 
-            rename_map = {f"P700": "P700+", f"PC": "PC_ox"}
-            cur_df = cur_df.rename(rename_map, axis=1)
-            resids.loc[idx[cur_model]] = parametrise_and_residuals(
-                p=cur_p,
-                klas_model=klas_model,
-                df=cur_df,
-                resid_kwargs=resid_kwargs,
-                current_model_index=cur_model,
+    if n_workers is None or n_workers>1:
+        with pebble.ProcessPool(max_workers=n_workers) as pool:
+            future = pool.map(
+                partial(
+                    _parametrise_and_residuals_allscaled_looped,
+                    p_keys=p_keys,
+                    p_scaled=p_scaled,
+                    df=df,
+                    klas_model=klas_model,
+                    resid_kwargs=resid_kwargs
+                ),
+                resid_index_groups,
+                timeout=timeout,
             )
+            it = future.result()
 
+            while True:
+                try:
+                    res = next(it)
+                    resids.append(res)
+                except TimeoutError:
+                    pass
+                except StopIteration:
+                    break
+
+    resids = pd.concat(resids)
+    infoLogger.info(resids.mean())
     return resids.mean()
 
 
 def minimise_modelresid_allscaled(
-    df, klas_model, x0, resid_kwargs, opt_kwargs={}, minfun=minimize, n_workers=1, timeout=300
+    df, klas_model, x0, resid_kwargs, opt_kwargs={}, minfun=minimize, n_workers=1, timeout=300, residfun=parametrise_and_residuals_allscaled
 ):
     scale = 0.01
 
@@ -708,7 +778,7 @@ def minimise_modelresid_allscaled(
 
     if minfun is minimize:
         fit = minfun(
-            fun=parametrise_and_residuals_allscaled,
+            fun=residfun,
             x0=np.full(len(x0), scale),
             args=(
                 df,
@@ -725,7 +795,7 @@ def minimise_modelresid_allscaled(
         if "bounds" not in opt_kwargs:
             raise ValueError("if minfun is not 'minimize', 'bounds' must be provided")
         fit = minfun(
-            func=parametrise_and_residuals_allscaled,
+            func=residfun,
             args=(
                 df,
                 klas_model,
@@ -751,6 +821,7 @@ def fit_modelall(
     fit_range=[None, None],
     fitfun=minimise_modelresid_allscaled,
     minfun=minimize,
+    residfun=parametrise_and_residuals_allscaled,
     n_workers=1,
     timeout=300
 ):
@@ -769,6 +840,7 @@ def fit_modelall(
         minfun=minfun,
         n_workers=n_workers,
         timeout=timeout,
+        residfun=residfun
     )
     opt_param = {k: v for k, v in zip(start_vals.keys(), fit.x)}
 
@@ -961,6 +1033,8 @@ def plot_model_and_dataall(
     insert=True,
     data_compounds=["PC", "P700"],
     sim_compounds=['PC_ox', 'P700+', 'Fd', 'PQH2'],
+    insert_data_compounds=["PC", "P700"],
+    insert_sim_compounds=['PC_ox', 'P700+'],
 ):
     fig, axes = plt.subplots(len(klas_model.model_indices), figsize=(10, 25))
 
@@ -1043,8 +1117,8 @@ def plot_model_and_dataall(
                 legend=False,
                 fittext=False,
                 axlabels=False,
-                data_compounds=data_compounds,
-                sim_compounds=sim_compounds,
+                data_compounds=insert_data_compounds,
+                sim_compounds=insert_sim_compounds,
             )
     return fig, axes
 
