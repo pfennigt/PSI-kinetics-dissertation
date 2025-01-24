@@ -1137,5 +1137,23 @@ def plot_model_and_dataall(
 def add_numbers(a: int, b: Any) -> int:
     return a + b
 
+# Get the optimised parameters for a model
+def get_optimised_parameters(p, current_model_index, p_keys=None):
+
+    if isinstance(p, dict):
+        p_keys = list(p.keys())
+        p = list(p.values())
+    elif isinstance(p, pd.Series):
+        p_keys = list(p.index)
+        p = p.values
+
+    if isinstance(p, list) and p_keys is not None:
+        cur_p = [
+            v
+            for k, v in zip(p_keys, p)
+            if (not isinstance(k[0], str) or k[:-1] == current_model_index)
+        ]
+    
+    return cur_p
 
 a: Any
