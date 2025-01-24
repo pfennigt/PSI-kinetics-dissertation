@@ -23,6 +23,10 @@ To set up the conda environment:
 ```console
 conda env create -f environment.yml
 ```
+- We recommend to use `mamba` as an alterative to conda for a faster installation:
+```console
+mamba env create -f environment.yml
+```
 4. Activate the environment:
 ```console
 conda activate appel
