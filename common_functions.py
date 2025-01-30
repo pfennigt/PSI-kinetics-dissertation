@@ -633,22 +633,22 @@ def _parametrise_and_residuals_allscaled(cur_model, p_scaled, p_keys, df, klas_m
         )
     )
 
-import logging
-formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
-def setup_logger(name, log_file, level=logging.INFO):
-    """To setup as many loggers as you want"""
+# import logging
+# formatter = logging.Formatter('%(asctime)s %(levelname)s %(message)s')
+# def setup_logger(name, log_file, level=logging.INFO):
+#     """To setup as many loggers as you want"""
 
-    logger = logging.getLogger(name)
-    logger.setLevel(level)
+#     logger = logging.getLogger(name)
+#     logger.setLevel(level)
 
-    if len(logger.handlers) == 0:
-        handler = logging.FileHandler(log_file)        
-        handler.setFormatter(formatter)
-        logger.addHandler(handler)
+#     if len(logger.handlers) == 0:
+#         handler = logging.FileHandler(log_file)        
+#         handler.setFormatter(formatter)
+#         logger.addHandler(handler)
 
-    return logger
+#     return logger
 
-infoLogger = setup_logger("info", "log.log")
+# infoLogger = setup_logger("info", "log.log")
 
 ### Fitting multiple datasets with a single parameter set
 def _parametrise_and_residuals_allscaled_looped(resid_index, p_keys, p_scaled, df, klas_model, resid_kwargs):
@@ -731,7 +731,7 @@ def parametrise_and_residuals_allscaled(
             klas_model, 
             resid_kwargs
         )
-    infoLogger.info(resids.mean())
+    # infoLogger.info(resids.mean())
     return resids.mean()
 
 # Multithreaded version of the optimisation that breaks the load into multile larger chunks
@@ -771,7 +771,7 @@ def parametrise_and_residuals_allscaled_multithread(p, df, klas_model:KLASmodel,
                     break
 
     resids = pd.concat(resids)
-    infoLogger.info(resids.mean())
+    # infoLogger.info(resids.mean())
     return resids.mean()
 
 
