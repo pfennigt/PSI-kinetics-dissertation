@@ -388,5 +388,9 @@ for i in rescale_columns:
         max_values.loc[rescale_columns[i]["which"]] * rescale_columns[i]["value"]
     )
 
+# Convert the intracellular concentrations to intra-thlakoidal
+# Conversion factor: 4890 µM (Thylakoid) / µM (Cell)
+df.loc[:, didx(compound=["PC", "P700"])] = df.loc[:, didx(compound=["PC", "P700"])] * 4890 # [µM / µM]
+
 # Sort the index
 df = df.T.sort_index().T
