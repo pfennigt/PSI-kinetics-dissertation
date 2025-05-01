@@ -229,6 +229,7 @@ def set_element_names(klas_model:KLASmodel):
     # Get the types of elements that the model needs for parameterisation
     for elem_variation in ["varied", "fixed", "derived"]:
         # Set the order in which the elements of a model should be parsed and are expected to be parsed
+
         _element_names = []
         _element_categories = []
 
@@ -242,10 +243,15 @@ def set_element_names(klas_model:KLASmodel):
                     _element_names.extend(pd.MultiIndex.from_product([[elem_type], [elem], _names]))
                     _element_categories.extend(np.repeat("_".join(elem.split("_")[1:]), len(_names)))
 
-        klas_model.parameterisation_elements[elem_variation] = pd.Series(
-            _element_categories,
-            pd.MultiIndex.from_tuples(_element_names)
-        )
+        # If elemets from the respective category were found, add them to parameterisation_elements
+        if len(_element_names)>0:
+            klas_model.parameterisation_elements[elem_variation] = pd.Series(
+                _element_categories,
+                pd.MultiIndex.from_tuples(_element_names)
+            )
+        # Otherwise add an empty list
+        else:
+            klas_model.parameterisation_elements[elem_variation] = pd.Series([])
     
     # Set the expected identity of parameters being parsed
     _parsed_element_data_index = []
@@ -395,12 +401,22 @@ def add_fixed_parameter(klas_model, name, value, current_model_index=None, all_m
 def add_fixed_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
     return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations")
 
+def add_derived_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
+    return _add_possibly_varied_element(klas_model, name, value, "derived_initial_concentrations")
+
 # Parameterise and initialise a model given a list of new elements
 def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params):
     # Copy the model to modify
     m = klas_model.model.copy()
 
+    # Make sure that set_elements was run previously
+    if klas_model.parameterisation_elements is None:
+        raise ValueError("please set the element names first")
+
     # Get the parsed elements and annotate them
+    if len(klas_model.parameterisation_elements["varied"]) == 0:
+        raise ValueError("no elements were designated to be varied during model creation")
+
     parsed_elements = pd.Series(p, index=klas_model.parameterisation_elements["varied"].index.get_level_values(-1))
 
     # Split the parsed elements into parameters and initial concentrations
@@ -408,30 +424,38 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
     parsed_initial_concentrations = parsed_elements[klas_model.parameterisation_elements["varied"].values == "initial_concentrations"]
 
     # Get the fixed initial concentrations
-    fixed_elements = pd.Series(
-        get_elements(klas_model, current_model_index, "fixed"),
-        index=klas_model.parameterisation_elements["fixed"].index.get_level_values(-1)
-    )
-    fixed_parameters = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "parameters"]
-    fixed_initial_concentrations = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "initial_concentrations"]
+    _fixed_elements = get_elements(klas_model, current_model_index, "fixed")
+    if len(_fixed_elements) >0:
+        fixed_elements = pd.Series(
+            _fixed_elements,
+            index=klas_model.parameterisation_elements["fixed"].index.get_level_values(-1)
+        )
+        fixed_parameters = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "parameters"]
+        fixed_initial_concentrations = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "initial_concentrations"]
+    else:
+        fixed_parameters = fixed_initial_concentrations = None
 
     # Set all parameters to update
     parameters = pd.concat([fixed_parameters, parsed_parameters])
 
-    # Get the derived initial concentrations and evaluate them
-    derived_elements = pd.Series(
-        get_elements(klas_model, current_model_index, "derived"),
-        index=klas_model.parameterisation_elements["derived"].index.get_level_values(-1)
-    )
-    derived_initial_concentrations = derived_elements[klas_model.parameterisation_elements["derived"].values == "initial_concentrations"]
+    _derived_elements = get_elements(klas_model, current_model_index, "derived")
+    if len(_derived_elements)>0:
+        # Get the derived initial concentrations and evaluate them
+        derived_elements = pd.Series(
+            _derived_elements,
+            index=klas_model.parameterisation_elements["derived"].index.get_level_values(-1)
+        )
+        derived_initial_concentrations = derived_elements[klas_model.parameterisation_elements["derived"].values == "initial_concentrations"]
 
-    # Evaluate each derived initial concentration
-    for nam in derived_initial_concentrations.index:
-        try:
-            _symbols = {symb: parameters[symb.name] for symb in list(derived_initial_concentrations[nam].free_symbols)}
-            derived_initial_concentrations[nam] = derived_initial_concentrations[nam].evalf(subs=_symbols)
-        except KeyError as e:
-            raise KeyError(f"The derived initial concentration {nam} requires a parameter that is not defined:\n{e}")
+        # Evaluate each derived initial concentration
+        for nam in derived_initial_concentrations.index:
+            try:
+                _symbols = {symb: parameters[symb.name] for symb in list(derived_initial_concentrations[nam].free_symbols)}
+                derived_initial_concentrations[nam] = derived_initial_concentrations[nam].evalf(subs=_symbols)
+            except KeyError as e:
+                raise KeyError(f"The derived initial concentration {nam} requires a parameter that is not defined:\n{e}")
+    else:
+        derived_initial_concentrations = None
 
     # Set all initial concentrations
     initial_concentrations = pd.concat([fixed_initial_concentrations, parsed_initial_concentrations, derived_initial_concentrations])
