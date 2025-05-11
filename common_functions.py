@@ -343,7 +343,7 @@ def evaluate_varied_parameter(value, element_type, current_model_index=None):
         raise ValueError(f"unknown value type: {type(value)}")
         
 
-def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type):
+def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type, force_data_dependent=False):
     # Add a parameter or initial concentration that may include symbols
     if len(klas_model.model_indices) == 1:
         current_model_index = klas_model.model_indices[0]
@@ -352,7 +352,7 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
         all_model_indexes = klas_model.model_indices
 
     # If the value doesn't include symbols, add it to the appropriate parameters dict
-    if isinstance(value, (int,float,np.integer, np.floating)):
+    if isinstance(value, (int,float,np.integer, np.floating)) and not force_data_dependent:
         # If the element is a parameter, add it to the model
         if element_type in ["varied_parameters",  "fixed_parameters"]:
             klas_model.model.add_parameter(name, value)
@@ -360,13 +360,13 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
         return klas_model
     
     # If the value includes symbols, find them in the data_params and evaluate the value
-    elif isinstance(value, (Symbol, Expr)):
+    elif isinstance(value, (Symbol, Expr)) or force_data_dependent:
         if current_model_index is not None:
             data_dependency, val = evaluate_varied_parameter(value, element_type, current_model_index)
             if element_type in ["varied_parameters",  "fixed_parameters"]:
                 klas_model.model.add_parameter(name, val)
             
-            if data_dependency == "data-dependent":
+            if data_dependency == "data-dependent" or force_data_dependent:
                 klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
             else:
                 klas_model.elements["common"][element_type][name] = val
@@ -375,7 +375,7 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
         elif all_model_indexes is not None:
             for i, current_model_index in enumerate(all_model_indexes):
                 data_dependency, val = evaluate_varied_parameter(value, element_type, current_model_index)
-                if data_dependency == "data-dependent":
+                if data_dependency == "data-dependent" or force_data_dependent:
                     klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
                 else:
                     klas_model.elements["common"][element_type][name] = val
@@ -389,20 +389,20 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
         raise ValueError(f"unknown value type: {type(value)}")
 
 # Functions to add parameters and initial values
-def add_varied_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "varied_parameters")
+def add_varied_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "varied_parameters", force_data_dependent=force_data_dependent)
 
-def add_varied_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "varied_initial_concentrations")
+def add_varied_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "varied_initial_concentrations", force_data_dependent=force_data_dependent)
 
-def add_fixed_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "fixed_parameters")
+def add_fixed_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_parameters", force_data_dependent=force_data_dependent)
 
-def add_fixed_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations")
+def add_fixed_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations", force_data_dependent=force_data_dependent)
 
-def add_derived_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "derived_initial_concentrations")
+def add_derived_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "derived_initial_concentrations", force_data_dependent=force_data_dependent)
 
 # Parameterise and initialise a model given a list of new elements
 def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params):
