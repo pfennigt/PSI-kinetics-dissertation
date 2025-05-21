@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 import matplotlib as mpl
 from matplotlib.axes import Axes
@@ -481,6 +481,7 @@ def simulate_protocol_with_timepoints(s, df, protocol):
 
         # If the final time point of the simulation is not in the data's time points, add it for the simulation
         # Later, the results will be indexed with the data indexes so these time points will be excluded
+
         if cur_timepoints.iloc[-1] != all_t_ends[i+1]:
             cur_timepoints  = pd.concat([cur_timepoints, pd.Series(all_t_ends[i+1],index=[all_t_ends[i+1]])])# TODO
 
@@ -524,16 +525,26 @@ def parametrise_and_residuals(p, klas_model, df, resid_kwargs, current_model_ind
     _opt_weights=SeriesHE.from_pandas(resid_kwargs["opt_weights"])
     time_weights = resid_kwargs.get("time_weights")
 
-    return _parametrise_and_residuals(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights, time_weights=time_weights)
+    _protocol = resid_kwargs.get("protocol")
+    if _protocol is not None:
+        _protocol = FrameHE.from_pandas(_protocol)
+
+    return _parametrise_and_residuals(_p, klas_model, _df, current_model_index, opt_weights=_opt_weights, time_weights=time_weights, protocol=_protocol)
 
 @lru_cache(maxsize=128) # Added LRU cache to potentially optimize performance in multiple-sample optimisation, doesn't improve Nelder Mead
-def _parametrise_and_residuals(p, klas_model, df, current_model_index, opt_weights, time_weights):
+def _parametrise_and_residuals(p, klas_model, df, current_model_index, opt_weights, time_weights, protocol):
     s = parameterise_model(p, klas_model, current_model_index)
 
+    # Recreate the pandas objects from the hashable objects
     _df = df.to_pandas()
     _opt_weights = opt_weights.to_pandas()
 
-    resid = residuals(s, _df, opt_weights=_opt_weights, time_weights=time_weights)
+    if protocol is not None:
+        _protocol = protocol.to_pandas()
+    else:
+        _protocol = protocol
+
+    resid = residuals(s, _df, opt_weights=_opt_weights, time_weights=time_weights, protocol=_protocol)
     if np.isnan(resid):
         print("MODEL FAILURE, parameters:\n", p)
     return resid
@@ -1138,7 +1149,8 @@ def plot_model_and_dataall(
     sim_compounds=['PC_ox', 'P700+', 'Fd', 'PQH2'],
     insert_data_compounds=["PC", "P700"],
     insert_sim_compounds=['PC_ox', 'P700+'],
-    figsize=(10, 25)
+    figsize=(10, 25),
+    protocol=None
 ):
     fig, axes = plt.subplots(len(klas_model.model_indices), figsize=figsize)
 
@@ -1206,6 +1218,7 @@ def plot_model_and_dataall(
             axlabels=axlabels,
             data_compounds=data_compounds,
             sim_compounds=sim_compounds,
+            protocol=protocol,
         )
         if insert and (plot_range2 is not None):
             ax2 = ax.inset_axes([0.3, 0.5, 0.45, 0.45], transform=ax.transAxes)
@@ -1223,6 +1236,7 @@ def plot_model_and_dataall(
                 axlabels=False,
                 data_compounds=insert_data_compounds,
                 sim_compounds=insert_sim_compounds,
+                protocol=protocol,
             )
     return fig, axes
 
@@ -1248,5 +1262,16 @@ def get_optimised_parameters(p, current_model_index, p_keys=None):
         ]
     
     return cur_p
+
+# Create a protocol for a simple dark-light transition
+def _create_protocol_lightDarkTransition(range_tuple, t_switch):
+    protocol = pd.DataFrame({
+        "light_on": [1,0]
+    },
+    index = pd.Index([t_switch, t_switch+range_tuple[-1]], name="t_end"))
+    return protocol
+
+def create_protocol_lightDarkTransition(t_switch):
+    return partial(create_protocol_lightDarkTransition, t_switch=t_switch)
 
 a: Any
