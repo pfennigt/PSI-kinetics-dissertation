@@ -471,14 +471,32 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
 
 ### Fitting single datasets
 
+# Simulate protocols of parameters
+def simulate_protocol(s, df, protocol):
+    all_t_ends = [0] + list(protocol.index)
+    for i, (t_end, params) in enumerate(protocol.iterrows()):
+        cur_timepoints = pd.Series(df.index, index=df.index).loc[all_t_ends[i]:all_t_ends[i+1]]
 
-def residuals(s, df, opt_weights, time_weights=None):
-    t, y = s.simulate(time_points=df.index)
+        # if cur_timepoints.iloc[-1] != all_t_ends[i+1]:
+        #     cur_timepoints # TODO
+
+        s.update_parameters(params.to_dict())
+        t, y = s.simulate(time_points=cur_timepoints.to_numpy())
+        if t is None:
+            return s, None, None
+    return s, t, y
+
+def residuals(s, df, opt_weights, time_weights=None, protocol:pd.DataFrame|None=None):
+    if protocol is None:
+        t, y = s.simulate(time_points=df.index)
+    else:
+        s,t,y = simulate_protocol(s, df, protocol)
+
     if t is None:
         return np.nan
     else:
         try:
-            y = s.get_full_results_df().loc[:, df.columns]
+            y = s.get_full_results_df().loc[df.index, df.columns]
             diff = (df - y) * opt_weights
         except:
             print("df", df, df.dtypes)
@@ -976,7 +994,7 @@ plot_lines = {
             "ls": "dotted"
         },
         "PCfree_ox": {
-            "label": "sim: free PC$_{ox}",
+            "label": "sim: free PC$_{ox}$",
             "color": "gray",
             "ls": "dotted"
         },
@@ -1057,7 +1075,7 @@ def plot_model_and_data(
     if fittext:
         # Put opt parameters in plot
         props = dict(boxstyle="round", facecolor="white", alpha=0.5)
-        restext_fmt = f"%{np.max([len(x) for x in opt_param.keys()] + [9])}s: "
+        restext_fmt = f"%{np.max([len(simplify_key(x)) for x in opt_param.keys()] + [9])}s: "
         restext = [(restext_fmt + "%.3f") % (simplify_key(k), v) for k, v in opt_param.items()]
         restext = "\n".join(restext)
         restext += "\n\n"
