@@ -405,7 +405,7 @@ def add_derived_initial_concentration(klas_model, name, value, current_model_ind
     return _add_possibly_varied_element(klas_model, name, value, "derived_initial_concentrations", force_data_dependent=force_data_dependent)
 
 # Parameterise and initialise a model given a list of new elements
-def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params):
+def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params, return_model=False):
     # Copy the model to modify
     m = klas_model.model #.copy()
 
@@ -465,6 +465,9 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
 
     # Add the new initial conditions
     m.update_variables(initial_concentrations.to_dict())
+
+    if return_model:
+        return m
 
     # Initialise the simulator
     s=Simulator(m)
