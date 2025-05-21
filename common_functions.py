@@ -15,7 +15,7 @@ from pathlib import Path
 
 from sympy import Symbol, Expr
 
-from modelbase.ode import Model, Simulator
+from mxlpy import Model, Simulator
 
 from functools import lru_cache
 from static_frame import FrameHE, SeriesHE
@@ -407,7 +407,7 @@ def add_derived_initial_concentration(klas_model, name, value, current_model_ind
 # Parameterise and initialise a model given a list of new elements
 def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params):
     # Copy the model to modify
-    m = klas_model.model.copy()
+    m = klas_model.model #.copy()
 
     # Make sure that set_elements was run previously
     if klas_model.parameterisation_elements is None:
@@ -463,45 +463,50 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
     # Update the model with the parsed parameters
     m.update_parameters(parameters.to_dict())
 
+    # Add the new initial conditions
+    m.update_variables(initial_concentrations.to_dict())
+
     # Initialise the simulator
     s=Simulator(m)
-    s.initialise(initial_concentrations.to_dict())
 
     return s
 
 ### Fitting single datasets
 
 # Simulate protocols of parameters
-def simulate_protocol(s, df, protocol):
+def simulate_protocol_with_timepoints(s, df, protocol):
     all_t_ends = [0] + list(protocol.index)
     for i, (t_end, params) in enumerate(protocol.iterrows()):
         cur_timepoints = pd.Series(df.index, index=df.index).loc[all_t_ends[i]:all_t_ends[i+1]]
 
-        # if cur_timepoints.iloc[-1] != all_t_ends[i+1]:
-        #     cur_timepoints # TODO
+        # If the final time point of the simulation is not in the data's time points, add it for the simulation
+        # Later, the results will be indexed with the data indexes so these time points will be excluded
+        if cur_timepoints.iloc[-1] != all_t_ends[i+1]:
+            cur_timepoints  = pd.concat([cur_timepoints, pd.Series(all_t_ends[i+1],index=[all_t_ends[i+1]])])# TODO
 
         s.update_parameters(params.to_dict())
-        t, y = s.simulate(time_points=cur_timepoints.to_numpy())
-        if t is None:
-            return s, None, None
-    return s, t, y
+        res = s.simulate_time_course(time_points=cur_timepoints.to_numpy()).get_result()
+        if res is None:
+            return s, None
+    return s, res
 
 def residuals(s, df, opt_weights, time_weights=None, protocol:pd.DataFrame|None=None):
     if protocol is None:
-        t, y = s.simulate(time_points=df.index)
+        res = s.simulate_time_course(time_points=df.index).get_result()
     else:
-        s,t,y = simulate_protocol(s, df, protocol)
+        s, res = simulate_protocol_with_timepoints(s, df, protocol)
 
-    if t is None:
+    if res is None:
         return np.nan
     else:
         try:
-            y = s.get_full_results_df().loc[df.index, df.columns]
+            variables, _ = res
+            y = variables.loc[df.index, df.columns]
             diff = (df - y) * opt_weights
         except:
             print("df", df, df.dtypes)
             print("y", y, y.dtypes)
-            print("s", s.get_full_results_df().head())
+            print("s", s.get_result().head())
             raise ValueError("Error in df or y")
         
         # Modify the residuals
@@ -1024,10 +1029,20 @@ def plot_model_and_data(
     axlabels=True,
     data_compounds=["PC", "P700"],
     sim_compounds=['PC_ox', 'P700+', 'Fd', 'PQH2'],
+    protocol = None,
 ):  # , colors=plot_colors["compounds"]):
     # Simulate
     s = parameterise_model(list(opt_param.values), klas_model, current_model_index, data_params=data_params)
-    t, y = s.simulate(np.diff(plot_range))
+
+    # Simulate
+    if protocol is None:
+        res = s.simulate(np.diff(plot_range)).get_result()
+    else:
+        s, res = simulate_protocol_with_timepoints(s, df, protocol)
+    
+    if res is None:
+        raise RuntimeError("Simulation failed")
+    sim, _ = res
 
     if ax is None:
         fig, ax = plt.subplots()
@@ -1059,11 +1074,11 @@ def plot_model_and_data(
                 color=plot_lines["experiment"][cmp]["color"],
                 ls=plot_lines["experiment"][cmp]["ls"],
                 )
-    sim = s.get_full_results_df()
+
     for cmp in sim_compounds:
         if cmp in sim.columns:
             ax.plot(
-                t + plot_range[0],
+                sim.index.to_numpy() + plot_range[0],
                 sim[cmp],
                 label=plot_lines["simulation"][cmp]["label"],
                 color=plot_lines["simulation"][cmp]["color"],
