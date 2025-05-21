@@ -197,12 +197,14 @@ class KLASmodel():
                 "fixed_initial_concentrations": pd.Series(),
                 "varied_parameters": pd.Series(),
                 "varied_initial_concentrations": pd.Series(),
+                "derived_initial_concentrations": pd.Series(),
             },
             "data-dependent": {
                 "fixed_parameters": pd.Series(index=_empty_index),
                 "fixed_initial_concentrations": pd.Series(index=_empty_index),
                 "varied_parameters": pd.Series(index=_empty_index),
                 "varied_initial_concentrations": pd.Series(index=_empty_index),
+                "derived_initial_concentrations": pd.Series(index=_empty_index),
             }
         }
         self.parameterisation_elements: dict | None = None
@@ -216,7 +218,8 @@ class KLASmodel():
 _parse_order={
     "element_type": ["common", "data-dependent"],
     "varied": ["varied_parameters", "varied_initial_concentrations"],
-    "fixed": ["fixed_parameters", "fixed_initial_concentrations"]
+    "fixed": ["fixed_parameters", "fixed_initial_concentrations"],
+    "derived": ["derived_initial_concentrations"],
 }
 
 def set_element_names(klas_model:KLASmodel):
@@ -224,8 +227,9 @@ def set_element_names(klas_model:KLASmodel):
     klas_model.parameterisation_elements = {}
 
     # Get the types of elements that the model needs for parameterisation
-    for elem_variation in ["varied", "fixed"]:
+    for elem_variation in ["varied", "fixed", "derived"]:
         # Set the order in which the elements of a model should be parsed and are expected to be parsed
+
         _element_names = []
         _element_categories = []
 
@@ -239,10 +243,15 @@ def set_element_names(klas_model:KLASmodel):
                     _element_names.extend(pd.MultiIndex.from_product([[elem_type], [elem], _names]))
                     _element_categories.extend(np.repeat("_".join(elem.split("_")[1:]), len(_names)))
 
-        klas_model.parameterisation_elements[elem_variation] = pd.Series(
-            _element_categories,
-            pd.MultiIndex.from_tuples(_element_names)
-        )
+        # If elemets from the respective category were found, add them to parameterisation_elements
+        if len(_element_names)>0:
+            klas_model.parameterisation_elements[elem_variation] = pd.Series(
+                _element_categories,
+                pd.MultiIndex.from_tuples(_element_names)
+            )
+        # Otherwise add an empty list
+        else:
+            klas_model.parameterisation_elements[elem_variation] = pd.Series([])
     
     # Set the expected identity of parameters being parsed
     _parsed_element_data_index = []
@@ -309,21 +318,32 @@ def get_start_values(klas_model:KLASmodel):
 def subset_parsed_values():
     pass
 
-def evaluate_varied_parameter(value, current_model_index=None):
+def evaluate_varied_parameter(value, element_type, current_model_index=None):
     # Evaluate the value of a variad parameter that might include symbols
 
     # If the value doesn't include symbols, return it
     if isinstance(value, (int,float,np.integer, np.floating)):
-        return value
+        return "common", value
     # If the value includes symbols, find them in hte data_params and evaluate the value
     elif isinstance(value, (Symbol, Expr)):
-        _symbols = {symb: get_data_params(symb.name, current_model_index) for symb in list(value.free_symbols)}
-        return float(value.evalf(subs=_symbols))
+        # Check that all symbols are taken from data_params if no derived initial concentration is used
+        if element_type not in ["derived_initial_concentrations"]:
+            if not np.all([x.name.startswith("data_params:") for x in list(value.free_symbols)]):
+                raise ValueError(f"Error evaluating {value}: All symbols used for element definition must reference data_params if not defining 'derived_initial_concentrations'.")
+            else:
+                _symbols = {symb: get_data_params(symb.name.removeprefix("data_params:"), current_model_index) for symb in list(value.free_symbols)}
+        else:
+            _symbols = {symb: get_data_params(symb.name.removeprefix("data_params:"), current_model_index) for symb in list(value.free_symbols) if symb.name.startswith("data_params:")}
+
+            data_dependent_bool = np.any([x.name.startswith("data_params:") for x in list(value.free_symbols)])
+            data_dependent = "data-dependent" if data_dependent_bool else "common"
+            return data_dependent, value.subs(_symbols)
+        return "data-dependent", float(value.evalf(subs=_symbols))
     else:
         raise ValueError(f"unknown value type: {type(value)}")
         
 
-def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type):
+def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type, force_data_dependent=False):
     # Add a parameter or initial concentration that may include symbols
     if len(klas_model.model_indices) == 1:
         current_model_index = klas_model.model_indices[0]
@@ -332,7 +352,7 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
         all_model_indexes = klas_model.model_indices
 
     # If the value doesn't include symbols, add it to the appropriate parameters dict
-    if isinstance(value, (int,float,np.integer, np.floating)):
+    if isinstance(value, (int,float,np.integer, np.floating)) and not force_data_dependent:
         # If the element is a parameter, add it to the model
         if element_type in ["varied_parameters",  "fixed_parameters"]:
             klas_model.model.add_parameter(name, value)
@@ -340,18 +360,25 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
         return klas_model
     
     # If the value includes symbols, find them in the data_params and evaluate the value
-    elif isinstance(value, (Symbol, Expr)):
+    elif isinstance(value, (Symbol, Expr)) or force_data_dependent:
         if current_model_index is not None:
-            val = evaluate_varied_parameter(value, current_model_index)
+            data_dependency, val = evaluate_varied_parameter(value, element_type, current_model_index)
             if element_type in ["varied_parameters",  "fixed_parameters"]:
                 klas_model.model.add_parameter(name, val)
-            klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
+            
+            if data_dependency == "data-dependent" or force_data_dependent:
+                klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
+            else:
+                klas_model.elements["common"][element_type][name] = val
             return klas_model
         # If the value should be evaluated for multiple models, add each one to the parameters
         elif all_model_indexes is not None:
             for i, current_model_index in enumerate(all_model_indexes):
-                val = evaluate_varied_parameter(value, current_model_index)
-                klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
+                data_dependency, val = evaluate_varied_parameter(value, element_type, current_model_index)
+                if data_dependency == "data-dependent" or force_data_dependent:
+                    klas_model.elements["data-dependent"][element_type][idx[*current_model_index, name]] = val
+                else:
+                    klas_model.elements["common"][element_type][name] = val
                 # If the element is a parameter, add it to the model, exemplary with the first value
                 if i==0 and element_type in ["varied_parameters",  "fixed_parameters"]:
                     klas_model.model.add_parameter(name, val)
@@ -362,24 +389,34 @@ def _add_possibly_varied_element(klas_model:KLASmodel, name, value, element_type
         raise ValueError(f"unknown value type: {type(value)}")
 
 # Functions to add parameters and initial values
-def add_varied_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "varied_parameters")
+def add_varied_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "varied_parameters", force_data_dependent=force_data_dependent)
 
-def add_varied_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "varied_initial_concentrations")
+def add_varied_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "varied_initial_concentrations", force_data_dependent=force_data_dependent)
 
-def add_fixed_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "fixed_parameters")
+def add_fixed_parameter(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_parameters", force_data_dependent=force_data_dependent)
 
-def add_fixed_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None):
-    return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations")
+def add_fixed_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "fixed_initial_concentrations", force_data_dependent=force_data_dependent)
+
+def add_derived_initial_concentration(klas_model, name, value, current_model_index=None, all_model_indexes=None, force_data_dependent=False):
+    return _add_possibly_varied_element(klas_model, name, value, "derived_initial_concentrations", force_data_dependent=force_data_dependent)
 
 # Parameterise and initialise a model given a list of new elements
 def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params=data_params):
     # Copy the model to modify
     m = klas_model.model.copy()
 
+    # Make sure that set_elements was run previously
+    if klas_model.parameterisation_elements is None:
+        raise ValueError("please set the element names first")
+
     # Get the parsed elements and annotate them
+    if len(klas_model.parameterisation_elements["varied"]) == 0:
+        raise ValueError("no elements were designated to be varied during model creation")
+
     parsed_elements = pd.Series(p, index=klas_model.parameterisation_elements["varied"].index.get_level_values(-1))
 
     # Split the parsed elements into parameters and initial concentrations
@@ -387,18 +424,41 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
     parsed_initial_concentrations = parsed_elements[klas_model.parameterisation_elements["varied"].values == "initial_concentrations"]
 
     # Get the fixed initial concentrations
-    fixed_elements = pd.Series(
-        get_elements(klas_model, current_model_index, "fixed"),
-        index=klas_model.parameterisation_elements["fixed"].index.get_level_values(-1)
-    )
-    fixed_parameters = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "parameters"]
-    fixed_initial_concentrations = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "initial_concentrations"]
+    _fixed_elements = get_elements(klas_model, current_model_index, "fixed")
+    if len(_fixed_elements) >0:
+        fixed_elements = pd.Series(
+            _fixed_elements,
+            index=klas_model.parameterisation_elements["fixed"].index.get_level_values(-1)
+        )
+        fixed_parameters = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "parameters"]
+        fixed_initial_concentrations = fixed_elements[klas_model.parameterisation_elements["fixed"].values == "initial_concentrations"]
+    else:
+        fixed_parameters = fixed_initial_concentrations = None
 
     # Set all parameters to update
     parameters = pd.concat([fixed_parameters, parsed_parameters])
 
+    _derived_elements = get_elements(klas_model, current_model_index, "derived")
+    if len(_derived_elements)>0:
+        # Get the derived initial concentrations and evaluate them
+        derived_elements = pd.Series(
+            _derived_elements,
+            index=klas_model.parameterisation_elements["derived"].index.get_level_values(-1)
+        )
+        derived_initial_concentrations = derived_elements[klas_model.parameterisation_elements["derived"].values == "initial_concentrations"]
+
+        # Evaluate each derived initial concentration
+        for nam in derived_initial_concentrations.index:
+            try:
+                _symbols = {symb: parameters[symb.name] for symb in list(derived_initial_concentrations[nam].free_symbols)}
+                derived_initial_concentrations[nam] = derived_initial_concentrations[nam].evalf(subs=_symbols)
+            except KeyError as e:
+                raise KeyError(f"The derived initial concentration {nam} requires a parameter that is not defined:\n{e}")
+    else:
+        derived_initial_concentrations = None
+
     # Set all initial concentrations
-    initial_concentrations = pd.concat([fixed_initial_concentrations, parsed_initial_concentrations])
+    initial_concentrations = pd.concat([fixed_initial_concentrations, parsed_initial_concentrations, derived_initial_concentrations])
 
     # Update the model with the parsed parameters
     m.update_parameters(parameters.to_dict())
@@ -411,14 +471,32 @@ def parameterise_model(p, klas_model:KLASmodel, current_model_index, data_params
 
 ### Fitting single datasets
 
+# Simulate protocols of parameters
+def simulate_protocol(s, df, protocol):
+    all_t_ends = [0] + list(protocol.index)
+    for i, (t_end, params) in enumerate(protocol.iterrows()):
+        cur_timepoints = pd.Series(df.index, index=df.index).loc[all_t_ends[i]:all_t_ends[i+1]]
 
-def residuals(s, df, opt_weights, time_weights=None):
-    t, y = s.simulate(time_points=df.index)
+        # if cur_timepoints.iloc[-1] != all_t_ends[i+1]:
+        #     cur_timepoints # TODO
+
+        s.update_parameters(params.to_dict())
+        t, y = s.simulate(time_points=cur_timepoints.to_numpy())
+        if t is None:
+            return s, None, None
+    return s, t, y
+
+def residuals(s, df, opt_weights, time_weights=None, protocol:pd.DataFrame|None=None):
+    if protocol is None:
+        t, y = s.simulate(time_points=df.index)
+    else:
+        s,t,y = simulate_protocol(s, df, protocol)
+
     if t is None:
         return np.nan
     else:
         try:
-            y = s.get_full_results_df().loc[:, df.columns]
+            y = s.get_full_results_df().loc[df.index, df.columns]
             diff = (df - y) * opt_weights
         except:
             print("df", df, df.dtypes)
@@ -916,7 +994,7 @@ plot_lines = {
             "ls": "dotted"
         },
         "PCfree_ox": {
-            "label": "sim: free PC$_{ox}",
+            "label": "sim: free PC$_{ox}$",
             "color": "gray",
             "ls": "dotted"
         },
@@ -997,7 +1075,7 @@ def plot_model_and_data(
     if fittext:
         # Put opt parameters in plot
         props = dict(boxstyle="round", facecolor="white", alpha=0.5)
-        restext_fmt = f"%{np.max([len(x) for x in opt_param.keys()] + [9])}s: "
+        restext_fmt = f"%{np.max([len(simplify_key(x)) for x in opt_param.keys()] + [9])}s: "
         restext = [(restext_fmt + "%.3f") % (simplify_key(k), v) for k, v in opt_param.items()]
         restext = "\n".join(restext)
         restext += "\n\n"
