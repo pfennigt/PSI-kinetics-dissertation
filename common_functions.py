@@ -1150,9 +1150,16 @@ def plot_model_and_dataall(
     insert_data_compounds=["PC", "P700"],
     insert_sim_compounds=['PC_ox', 'P700+'],
     figsize=(10, 25),
-    protocol=None
+    protocol_function=None
 ):
     fig, axes = plt.subplots(len(klas_model.model_indices), figsize=figsize)
+
+    if protocol_function is not None:
+        protocol1 = protocol_function(plot_range1)
+        protocol2 = protocol_function(plot_range2)
+    else:
+        protocol1 = None
+        protocol2 = None
 
     for i, cur_model in enumerate(klas_model.model_indices):
 
@@ -1218,7 +1225,7 @@ def plot_model_and_dataall(
             axlabels=axlabels,
             data_compounds=data_compounds,
             sim_compounds=sim_compounds,
-            protocol=protocol,
+            protocol=protocol1,
         )
         if insert and (plot_range2 is not None):
             ax2 = ax.inset_axes([0.3, 0.5, 0.45, 0.45], transform=ax.transAxes)
@@ -1236,7 +1243,7 @@ def plot_model_and_dataall(
                 axlabels=False,
                 data_compounds=insert_data_compounds,
                 sim_compounds=insert_sim_compounds,
-                protocol=protocol,
+                protocol=protocol2,
             )
     return fig, axes
 
@@ -1268,10 +1275,10 @@ def _create_protocol_lightDarkTransition(range_tuple, t_switch):
     protocol = pd.DataFrame({
         "light_on": [1,0]
     },
-    index = pd.Index([t_switch, t_switch+range_tuple[-1]], name="t_end"))
+    index = pd.Index([t_switch, range_tuple[-1]], name="t_end"))
     return protocol
 
 def create_protocol_lightDarkTransition(t_switch):
-    return partial(create_protocol_lightDarkTransition, t_switch=t_switch)
+    return partial(_create_protocol_lightDarkTransition, t_switch=t_switch)
 
 a: Any
