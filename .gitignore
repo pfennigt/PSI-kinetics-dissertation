@@ -1,5 +1,6 @@
 __pycache__
 
+results/
 out/
 adapt_starts_and_bounds.py
 spectra/
