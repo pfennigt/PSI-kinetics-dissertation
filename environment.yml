@@ -26,6 +26,18 @@ dependencies:
   - comm=0.1.4
   - contourpy=1.3.2
   - cpython=3.13.3
+  - cuda-crt-tools=12.6.85
+  - cuda-cudart=12.6.77
+  - cuda-cudart_linux-64=12.6.77
+  - cuda-cuobjdump=12.6.77
+  - cuda-cupti=12.6.80
+  - cuda-nvcc-tools=12.6.85
+  - cuda-nvdisasm=12.6.77
+  - cuda-nvrtc=12.6.85
+  - cuda-nvtx=12.6.77
+  - cuda-nvvm-tools=12.6.85
+  - cuda-version=12.6
+  - cudnn=9.10.1.4
   - cycler=0.11.0
   - dbus=1.13.6
   - debugpy=1.8.14
@@ -33,8 +45,9 @@ dependencies:
   - double-conversion=3.3.1
   - et_xmlfile=1.1.0
   - exceptiongroup=1.1.3
-  - executing=1.2.0
+  - executing=2.2.0
   - expat=2.7.0
+  - filelock=3.18.0
   - font-ttf-dejavu-sans-mono=2.37
   - font-ttf-inconsolata=3.000
   - font-ttf-source-code-pro=2.038
@@ -44,6 +57,7 @@ dependencies:
   - fonts-conda-forge=1
   - fonttools=4.58.0
   - freetype=2.12.1
+  - fsspec=2025.3.2
   - gettext=0.21.1
   - glib=2.82.2
   - glib-tools=2.82.2
@@ -57,9 +71,9 @@ dependencies:
   - importlib-metadata=6.8.0
   - importlib_metadata=6.8.0
   - ipykernel=6.25.2
-  - ipython=8.15.0
   - ipywidgets=8.1.1
   - jedi=0.19.0
+  - jinja2=3.1.6
   - joblib=1.3.2
   - jupyter_client=8.3.1
   - jupyter_core=5.7.2
@@ -71,6 +85,7 @@ dependencies:
   - lcms2=2.16
   - ld_impl_linux-64=2.40
   - lerc=4.0.0
+  - libabseil=20250127.1
   - libamd=3.3.3
   - libblas=3.9.0
   - libbrotlicommon=1.1.0
@@ -87,7 +102,16 @@ dependencies:
   - libclang-cpp19.1=19.1.7
   - libclang13=19.1.7
   - libcolamd=3.3.4
+  - libcublas=12.6.4.1
+  - libcudnn=9.10.1.4
+  - libcudnn-dev=9.10.1.4
+  - libcudss=0.5.0.16
+  - libcufft=11.3.0.4
+  - libcufile=1.11.1.6
   - libcups=2.3.3
+  - libcurand=10.3.7.77
+  - libcusolver=11.7.1.2
+  - libcusparse=12.5.4.2
   - libcxsparse=4.4.1
   - libdeflate=1.19
   - libdrm=2.4.124
@@ -120,8 +144,11 @@ dependencies:
   - libllvm19=19.1.7
   - liblzma=5.8.1
   - liblzma-devel=5.8.1
+  - libmagma=2.9.0
   - libmpdec=4.0.0
+  - libnl=3.11.0
   - libnsl=2.0.0
+  - libnvjitlink=12.6.85
   - libogg=1.3.5
   - libopenblas=0.3.24
   - libopengl=1.7.0
@@ -130,6 +157,7 @@ dependencies:
   - libpciaccess=0.18
   - libpng=1.6.47
   - libpq=16.9
+  - libprotobuf=5.29.3
   - librbio=4.3.4
   - libsndfile=1.2.2
   - libsodium=1.0.18
@@ -141,8 +169,10 @@ dependencies:
   - libsuitesparseconfig=7.10.1
   - libsystemd0=255
   - libtiff=4.6.0
+  - libtorch=2.7.0
   - libumfpack=6.3.5
   - libuuid=2.38.1
+  - libuv=1.50.0
   - libvorbis=1.3.7
   - libwebp-base=1.5.0
   - libxcb=1.17.0
@@ -150,11 +180,14 @@ dependencies:
   - libxml2=2.13.5
   - libxslt=1.1.39
   - libzlib=1.3.1
+  - llvm-openmp=20.1.5
   - lz4-c=1.9.4
+  - markupsafe=3.0.2
   - matplotlib=3.10.1
   - matplotlib-base=3.10.1
   - matplotlib-inline=0.1.6
   - metis=5.1.0
+  - mkl=2024.2.2
   - mpc=1.3.1
   - mpfr=4.2.1
   - mpg123=1.31.3
@@ -163,14 +196,17 @@ dependencies:
   - mypy_extensions=1.0.0
   - mysql-common=9.0.1
   - mysql-libs=9.0.1
+  - nccl=2.26.6.1
   - ncurses=6.5
   - nest-asyncio=1.5.6
+  - networkx=3.4.2
   - nspr=4.36
   - nss=3.111
   - numpy=2.2.6
   - openjpeg=2.5.2
   - openpyxl=3.1.5
   - openssl=3.5.0
+  - optree=0.15.0
   - packaging=23.1
   - pandas=2.2.3
   - parso=0.8.3
@@ -185,13 +221,14 @@ dependencies:
   - pixman=0.46.0
   - platformdirs=3.10.0
   - ply=3.11
-  - prompt-toolkit=3.0.39
   - prompt_toolkit=3.0.39
   - psutil=7.0.0
   - pthread-stubs=0.4
   - ptyprocess=0.7.0
   - pulseaudio-client=17.0
   - pure_eval=0.2.2
+  - pybind11=2.13.6
+  - pybind11-global=2.13.6
   - pygments=2.16.1
   - pyparsing=3.1.1
   - pyqt=5.15.10
@@ -202,20 +239,21 @@ dependencies:
   - python-libsbml=5.20.5
   - python-tzdata=2023.3
   - python_abi=3.13
+  - pytorch=2.7.0
   - pytz=2023.3.post1
   - pyzmq=26.2.0
   - qhull=2020.2
   - qt-main=5.15.15
   - qt6-main=6.7.2
+  - rdma-core=54.0
   - readline=8.2
   - scikit-learn=1.6.1
   - scipy=1.15.2
-  - seaborn=0.12.2
-  - seaborn-base=0.12.2
   - setuptools=68.2.2
   - sip=6.8.6
   - six=1.16.0
-  - stack_data=0.6.2
+  - sleef=3.8
+  - stack_data=0.6.3
   - static-frame=3.0.0
   - statsmodels=0.14.4
   - suitesparse=7.10.1
@@ -227,8 +265,7 @@ dependencies:
   - toml=0.10.2
   - tomli=2.0.1
   - tornado=6.5
-  - tqdm=4.66.1
-  - traitlets=5.10.0
+  - triton=3.3.0
   - typing-extensions=4.12.2
   - typing_extensions=4.12.2
   - tzdata=2023c
@@ -268,6 +305,56 @@ dependencies:
   - zlib=1.3.1
   - zstd=1.5.7
   - pip:
-    - mxlpy==0.18.0
-
-prefix: "/home/tobias/miniforge3/envs/appel"
+      - attrs==25.3.0
+      - beautifulsoup4==4.13.4
+      - charset-normalizer==3.4.2
+      - dill==0.4.0
+      - ghp-import==2.1.0
+      - h11==0.16.0
+      - idna==3.10
+      - importlib-resources==6.5.2
+      - iniconfig==2.1.0
+      - ipydex==0.19.0
+      - ipython==9.2.0
+      - ipython-pygments-lexers==1.1.1
+      - isodate==0.7.2
+      - latexify-py==0.4.4
+      - lxml==5.4.0
+      - markdown==3.8
+      - mergedeep==1.3.4
+      - mike==2.1.3
+      - mkdocs==1.6.1
+      - mkdocs-get-deps==0.2.0
+      - more-itertools==10.7.0
+      - multiprocess==0.70.18
+      - mxlpy==0.18.0
+      - outcome==1.3.0.post0
+      - parameteriser==0.2.0
+      - pluggy==1.6.0
+      - prompt-toolkit==3.0.51
+      - pysocks==1.7.1
+      - pytest==8.3.5
+      - pyyaml==6.0.2
+      - pyyaml-env-tag==1.1
+      - requests==2.32.3
+      - requests-file==2.1.0
+      - requests-toolbelt==1.0.0
+      - salib==1.5.1
+      - seaborn==0.13.2
+      - selenium==4.32.0
+      - sniffio==1.3.1
+      - sortedcontainers==2.4.0
+      - soupsieve==2.7
+      - symbtools==0.4.0
+      - tabulate==0.9.0
+      - tqdm==4.67.1
+      - traitlets==5.14.3
+      - trio==0.30.0
+      - trio-websocket==0.12.2
+      - urllib3==2.4.0
+      - verspec==0.1.0
+      - watchdog==6.0.0
+      - websocket-client==1.8.0
+      - wsproto==1.2.0
+      - zeep==4.3.1
+prefix: /home/tobias/miniforge3/envs/appel
