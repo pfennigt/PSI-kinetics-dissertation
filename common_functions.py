@@ -489,6 +489,10 @@ def simulate_protocol_with_timepoints(s, df, protocol):
             cur_timepoints  = pd.concat([cur_timepoints, pd.Series(all_t_ends[i+1],index=[all_t_ends[i+1]])])# TODO
 
         s.update_parameters(params.to_dict())
+
+        s.integrator.atol=1e-4
+        s.integrator.rtol=1e-4
+
         res = s.simulate_time_course(time_points=cur_timepoints.to_numpy()).get_result()
         if res is None:
             return s, None
@@ -676,7 +680,7 @@ def fit_model(
         opt_kwargs=opt_kwargs,
         minfun=minfun,
     )
-    opt_param = pd.Series(fit.x, index = start_vals.index) # {k: v for k, v in zip(start_vals.keys(), fit.x)}
+    opt_param = pd.Series(fit.x, index = start_vals.index)
 
     # Separately evaluate the fit (independently from resid_kwargs)
     opt_res = {}
@@ -877,10 +881,16 @@ def minimise_modelresid_allscaled(
 ):
     scale = 0.01
 
+    if isinstance(x0, dict):
+        raise ValueError("minimise_modelresid_allscaled: x0 is a dict")
+
+    x0_keys = x0.keys()
+    x0_values = [x0[x] for x in x0_keys]
+
     if "bounds" in opt_kwargs:
         opt_kwargs = opt_kwargs.copy()
         opt_kwargs["bounds"] = scale_bounds(
-            opt_kwargs["bounds"], list(x0.values), scale
+            opt_kwargs["bounds"], list(x0_values), scale
         )
 
     if minfun is minimize:
@@ -891,8 +901,8 @@ def minimise_modelresid_allscaled(
                 df,
                 klas_model,
                 resid_kwargs,
-                np.array(list(x0.values)) / scale,
-                list(x0.keys()),
+                np.array(list(x0_values)) / scale,
+                list(x0_keys),
                 n_workers,
                 timeout,
             ),
@@ -907,8 +917,8 @@ def minimise_modelresid_allscaled(
                 df,
                 klas_model,
                 resid_kwargs,
-                np.array(list(x0.values)) / scale,
-                list(x0.keys()),
+                np.array(list(x0_values)) / scale,
+                list(x0_keys),
                 n_workers,
                 timeout,
             ),
@@ -922,7 +932,7 @@ def minimise_modelresid_allscaled(
 def fit_modelall(
     df,
     klas_model,
-    start_vals,
+    start_vals: pd.Series,
     resid_kwargs,
     opt_kwargs,
     fit_range=[None, None],
@@ -949,7 +959,7 @@ def fit_modelall(
         timeout=timeout,
         residfun=residfun
     )
-    opt_param = {k: v for k, v in zip(start_vals.keys(), fit.x)}
+    opt_param = {k: v for k, v in zip(start_vals.index, fit.x)}
 
     # Separately evaluate the fit (independently from resid_kwargs)
     opt_res = {}
@@ -961,7 +971,7 @@ def fit_modelall(
         klas_model=klas_model,
         resid_kwargs={"opt_weights": pd.Series({"PC_ox": 1, "P700+": 2})},
         x0=1,
-        p_keys=list(start_vals.keys()),
+        p_keys=list(start_vals.index),
     )
 
     return fit, opt_param, opt_res
@@ -1255,16 +1265,23 @@ def add_numbers(a: int, b: Any) -> int:
     return a + b
 
 # Get the optimised parameters for a model
-def get_optimised_parameters(p, current_model_index, p_keys=None):
+def get_optimised_parameters(p, current_model_index, return_dict=False):
 
     if isinstance(p, dict):
         p_keys = list(p.keys())
-        p = list(p.values())
+        p = [p[x] for x in p_keys]
+
     elif isinstance(p, pd.Series):
         p_keys = list(p.index)
         p = p.values
 
-    if isinstance(p, list) and p_keys is not None:
+    if return_dict:
+        cur_p = {
+            k[-1]:v
+            for k, v in zip(p_keys, p)
+            if (not isinstance(k[0], str) or k[:-1] == current_model_index)
+        }
+    elif isinstance(p, list) and p_keys is not None:
         cur_p = [
             v
             for k, v in zip(p_keys, p)
@@ -1272,6 +1289,38 @@ def get_optimised_parameters(p, current_model_index, p_keys=None):
         ]
     
     return cur_p
+
+# Load an optimised parameter set
+def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="results"):
+    # Get the path to the parameter folder
+    if identifier is None and model is not None:
+        dir_path = Path(folder)
+        pattern = "[0-9]" * 12 + f"_fit_{model}_{fitset}_common"
+        matches = list(dir_path.glob(pattern))
+
+        if len(matches) == 1:
+            folder_path = matches[0]
+        # If multiple matches are found, take the newest one
+        elif len(matches) > 1:
+            folder_series = pd.Series({match.name:match for match in matches}).sort_index()
+            folder_path = folder_series.iloc[-1]
+        else:
+            raise RuntimeError(f"No folder found matching '_fit_{model}_{fitset}_common'")
+    else:
+        raise ValueError("please provide either model or identifier")
+    
+    print(f"Loading parameters from {folder_path}")
+
+    # Load the parameters
+    _parameters = pd.read_csv(folder_path / "fitted_values.csv", index_col=list(range(6))).to_dict()["0"]
+    
+    parameters = {
+        (k[0],k[1],k[2], str(int(k[3])) if not np.isnan(k[3]) and k[3]>0 else k[3],k[4],k[5]):v
+        for k,v in _parameters.items()
+        }
+    
+
+    return parameters
 
 # Create a protocol for a simple dark-light transition
 def _create_protocol_lightDarkTransition(range_tuple, t_switch):
