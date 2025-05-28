@@ -1284,4 +1284,319 @@ def _create_protocol_lightDarkTransition(range_tuple, t_switch):
 def create_protocol_lightDarkTransition(t_switch):
     return partial(_create_protocol_lightDarkTransition, t_switch=t_switch)
 
+### TEMPORARY: LIGHT BAR ###
+
+from scipy.integrate import simpson
+from matplotlib.patches import Rectangle
+from matplotlib import colormaps
+from math import gcd
+from matplotlib.colors import LinearSegmentedColormap, ListedColormap
+
+def get_phase_times(s, include_first=False):
+    times = [s.variables[i].index[-1] for i in range(len(s.variables))]
+    if include_first:
+        times = np.append(s.variables[0].index[0], times)
+    return np.array(times)
+
+def is_pulse(lights, light_max):
+    return lights.apply(simpson, axis=1) >= light_max
+
+def create_imdat(times, lights):
+    # Get the biggest time step covering all intervals
+    timediff = np.diff(times)
+    # If the smallest difference is smaller than one, scale the data by the nearest multiple of 10
+    if timediff.min() < 1:
+        fac = 10 ** np.ceil(np.abs(np.log10(0.004)))
+        timediffset = np.unique(np.round(timediff * fac)).astype(int)
+        timestep = gcd(*timediffset) / fac
+    else:
+        timediffset = np.unique(np.round(timediff)).astype(int)
+        timestep = gcd(*timediffset)
+
+    # repeat the lights according to the time step to create the image data
+    lightrep = np.round(timediff / timestep).astype(int)
+    # return lights, lightrep
+    return np.repeat(lights, lightrep, axis=0).T
+
+
+def make_lightmap(color):
+    colorlist = list(zip((0,1), ("black", color)))
+    return LinearSegmentedColormap.from_list("lightmap", colorlist)
+
+def add_lightbar(
+    s,
+    res,
+    ax,
+    max_intens,
+    max_intens_spec=None,
+    remove_pulses=True,
+    annotation=True,
+    annotation_twoline=True,
+    annotation_light_c="k",
+    annotation_size=None,
+    color="bw",
+    size=0.06,
+    scale="linear",
+    time_offset=None,
+    spectrum_maskalpha=0.6,
+    pad_top=0,
+    y_pos=None,
+    box_linewidth=1,
+    ticks_linewidth=1.5,
+    light_color="white",
+):
+    # Get all the different modelled times and lights
+    alltimes = res.variables.index.to_numpy()
+    times = get_phase_times(s, include_first=True)
+    # time_spans = [np.array([np.min(x), np.max(x)]) for x in s.time]
+
+    time_spans = [(np.min(s.variables[i].index), np.max(s.variables[i].index)) for i in range(len(s.variables))]
+    lights = pd.concat([pd.Series([x["light_on"]]) for x in s.simulation_parameters], axis=1).T
+
+    # # Adjuste the times with offset if necessary
+    # if time_offset is None:
+    #     pass
+    # elif alltimes[0] != (-time_offset):
+    #     offset = s.get_time()[0] + time_offset
+    #     alltimes = alltimes - offset
+    #     times = times - offset
+    #     time_spans = np.array(time_spans) - offset
+
+    # # Get the pulses If no scaling information is given, infer it
+    # # if max_intens is None:
+    # #     weighted_intens = lights.apply(simpson, axis=1) * np.diff(times)
+
+    # pulses = is_pulse(lights, max_intens)
+    # lights_nopulse = lights.loc[np.invert(pulses), :]
+
+    # # If mono coloured light bar is wanted
+    # # get overall intensity, and most intense colour
+    if color == "mono":
+        mono_colors = lights
+    #     if remove_pulses:
+    #         mono_colors = mono_colors[np.invert(pulses)]
+
+    #     lights = lights.apply(simpson, axis=1)
+    #     lights_nopulse = lights.loc[np.invert(pulses)]
+
+    # If no scaling information is given, infer it
+    if max_intens_spec is None:
+        max_intens_spec = 1
+        # if color != "mono":
+        #     max_intens_spec = lights_nopulse.max().max()
+        # else:
+        #     max_intens_spec = lights_nopulse.max()
+
+    # Set the position and height of the lightbar
+    if y_pos is None:
+        axylim = ax.get_ylim()
+    else:
+        _axylim = ax.get_ylim()
+        axylim = (y_pos, _axylim[1])
+
+    axxlim = ax.get_xlim()
+    if size > 0.03:
+        lower_left = (
+            float(axylim[0] - (size - 0.03) * np.diff(np.array(axylim))) - pad_top
+        )
+    else:
+        lower_left = axylim[0] - pad_top
+    full_height = float(size * np.diff(np.array(axylim)))
+    width = alltimes[-1] - alltimes[0]
+
+    # tick_bottom = lower_left + full_height
+    # tickpos = np.mean(np.array(time_spans)[pulses], axis=1)
+
+    # Remove pulses if requested
+    if remove_pulses:
+        lights = lights_nopulse
+        times = times[np.append(True, np.invert(pulses))]
+
+    if color == "mono":
+        mono_imdat = np.atleast_2d(create_imdat(times, mono_colors))
+
+    # return times, lights.to_numpy()
+    imdat = np.atleast_2d(create_imdat(times, lights.to_numpy()))
+
+    # Positions of the lightbar
+    spec_pos = np.array(
+        [alltimes[0] - width * 0.03, alltimes[0], lower_left, lower_left + full_height]
+    )
+    pos = np.array([alltimes[0], alltimes[-1], lower_left, lower_left + full_height])
+
+    # Plot
+    spectralmap = make_lightmap(light_color)
+
+    if color == "bw":
+        cmap = colormaps["Greys"].resampled(256).reversed()
+        cmap.set_under("black")
+        cmap.set_bad("black")
+        cmap.set_over("white")
+    elif color == "bw_r":
+        cmap = colormaps["Greys"].resampled(256)
+        cmap.set_under("white")
+        cmap.set_bad("white")
+        cmap.set_over("black")
+    elif color == "spectrum":
+        alphas = np.concatenate(
+            [
+                np.full((256, 3), spectrum_maskalpha),
+                np.linspace(1, 0, 256).reshape(-1, 1),
+            ],
+            axis=1,
+        )
+        cmap = ListedColormap(alphas)
+        cmap.set_under("black")
+        cmap.set_bad("black")
+        cmap.set_over(alphas[-1, :])
+
+        ax.imshow(
+            np.arange(400, 701, 1).reshape(-1, 1),
+            cmap=spectralmap,
+            extent=pos,
+            aspect="auto",
+        )
+    elif color == "mono":
+        alphas = np.concatenate(
+            [
+                np.full((256, 3), spectrum_maskalpha),
+                np.linspace(1, 0, 256).reshape(-1, 1),
+            ],
+            axis=1,
+        )
+        cmap = ListedColormap(alphas)
+        cmap.set_under("black")
+        cmap.set_bad("black")
+        cmap.set_over(alphas[-1, :])
+        ax.imshow(
+            [[1]],
+            cmap=spectralmap,
+            extent=pos,
+            aspect="auto",
+            vmin=0,
+            vmax=1,
+        )
+    else:
+        raise ValueError(f"unknown color '{color}'")
+
+    if scale == "linear":
+        vmin = 0
+        vmax = max_intens_spec
+    elif scale == "log":
+        vmin = 0.01 if not color == "mono" else 1
+        vmax = max_intens_spec
+    else:
+        raise ValueError(f"unknown scale '{scale}'")
+
+    # Plot a spectrum legend then the data
+    if not color == "mono":
+        ax.imshow(
+            np.arange(400, 701, 1).reshape(-1, 1),
+            cmap=spectralmap,
+            extent=spec_pos,
+            aspect="auto",
+        )
+
+    ax.imshow(
+        imdat,
+        cmap=cmap,
+        vmin=vmin,
+        vmax=vmax,
+        extent=pos,
+        aspect="auto",
+        interpolation="none",
+        norm=scale,
+    )
+    # return imdat
+
+    if color != "mono":
+        rect_param = ((spec_pos[0], pos[2]), pos[1] - spec_pos[0], pos[3] - pos[2])
+
+        ax.plot(
+            spec_pos[[1, 1]],
+            spec_pos[[2, 3]],
+            color="black",
+            linewidth=box_linewidth,
+            scalex=False,
+            scaley=False,
+        )
+    else:
+        rect_param = ((pos[0], pos[2]), pos[1] - pos[0], pos[3] - pos[2])
+    ax.add_patch(
+        Rectangle(
+            *rect_param,
+            fill=False,
+            edgecolor="black",
+            alpha=1,
+            in_layout=True,
+            linewidth=box_linewidth,
+        )
+    )
+
+    # Add the pulse ticks
+    # ax.plot(
+    #     [tickpos, tickpos],
+    #     [tick_bottom, tick_bottom + float(np.diff(np.array(axylim)) * 0.015)],
+    #     color="black",
+    #     linewidth=ticks_linewidth,
+    #     scalex=False,
+    #     scaley=False,
+    # )
+
+    ax.set_xlim(axxlim)
+    ax.set_ylim(lower_left, axylim[1])
+
+    if annotation:
+        if color != "mono":
+            if scale == "linear":
+                anno = "Light"
+            else:
+                anno = f"Light\n({scale})"
+            ax.text(
+                pos[1],
+                lower_left + 0.01 * np.diff(np.array(axylim)),
+                anno,
+                clip_on=False,
+                size=size * 100,
+                rotation=-90,
+            )
+        else:
+            # Annotate scale
+            unique_colors = np.append(True, mono_colors[1:] != mono_colors[:-1])
+            unique_ints = np.append(
+                True, lights[1:].to_numpy() != lights[:-1].to_numpy()
+            )
+            unique_lights = np.logical_or(unique_colors, unique_ints)
+
+            text_times = times / times.max()
+            text_times = text_times[np.append(unique_lights, True)]
+            text_times = text_times[:-1] + 0.5 * np.diff(text_times)
+
+            text_xpos = pos[0] + text_times * (pos[1] - pos[0])
+            text_ypos = pos[2] + 0.5 * (pos[3] - pos[2])
+
+            for x, col, i in zip(
+                text_xpos, mono_colors[unique_lights], lights[unique_lights]
+            ):
+                if i > 1:
+                    anno_sep = "\n" if annotation_twoline else " "
+                    label = f"{col:.0f} nm{anno_sep}({i:.0f})"
+                    c = annotation_light_c
+                else:
+                    label = "dark"
+                    c = "white"
+                ax.text(
+                    x,
+                    text_ypos,
+                    label,
+                    clip_on=False,
+                    size=size * 140 if annotation_size is None else annotation_size,
+                    ha="center",
+                    va="center",
+                    c=c,
+                )
+
+    return ax
+
+
 a: Any
