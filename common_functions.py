@@ -1265,28 +1265,22 @@ def add_numbers(a: int, b: Any) -> int:
     return a + b
 
 # Get the optimised parameters for a model
-def get_optimised_parameters(p, current_model_index, return_dict=False):
+def get_optimised_parameters(p, klm, current_model_index, return_Series=False):
+    klm_keys = []
 
-    if isinstance(p, dict):
-        p_keys = list(p.keys())
-        p = [p[x] for x in p_keys]
+    for _, (ind, elem, nam) in klm.parsed_elements.iterrows():
+        _ind = [np.nan]*5 if ind is None else list(current_model_index)
+        klm_keys.append(tuple(_ind + [str(nam)]))
 
-    elif isinstance(p, pd.Series):
-        p_keys = list(p.index)
-        p = p.values
+    # return klm_keys
 
-    if return_dict:
-        cur_p = {
-            k[-1]:v
-            for k, v in zip(p_keys, p)
-            if (not isinstance(k[0], str) or k[:-1] == current_model_index)
-        }
-    elif isinstance(p, list) and p_keys is not None:
-        cur_p = [
-            v
-            for k, v in zip(p_keys, p)
-            if (not isinstance(k[0], str) or k[:-1] == current_model_index)
-        ]
+    cur_p = [
+        pd.Series(p)[k]
+        for k in klm_keys
+    ]
+
+    if return_Series:
+        cur_p = pd.Series(cur_p, index=klm_keys)
     
     return cur_p
 
