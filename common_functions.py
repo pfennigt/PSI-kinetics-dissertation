@@ -1027,6 +1027,11 @@ plot_lines = {
             "color": "gray",
             "ls": "dotted"
         },
+        "PC_red-P700+": {
+            "label": "sim: PC$_{red}$-P700 complex",
+            "color": "black",
+            "ls": "dotted"
+        },
     },
 }
 
@@ -1285,8 +1290,7 @@ def get_optimised_parameters(p, klm, current_model_index, return_Series=False):
     return cur_p
 
 # Load an optimised parameter set
-def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="results", verbose=True):
-    # Get the path to the parameter folder
+def _get_fitting_folderpath(model=None, fitset="*", identifier=None, folder="results"):
     if identifier is None and model is not None:
         dir_path = Path(folder)
         pattern = "[0-9]" * 12 + f"_fit_{model}_{fitset}_common"
@@ -1303,6 +1307,12 @@ def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="r
     else:
         raise ValueError("please provide either model or identifier")
     
+    return folder_path
+
+def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="results", verbose=True):
+    # Get the path to the parameter folder
+    folder_path = _get_fitting_folderpath(model, fitset, identifier, folder)
+    
     if verbose:
         print(f"Loading parameters from {folder_path}")
 
@@ -1314,8 +1324,19 @@ def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="r
         for k,v in _parameters.items()
         }
     
-
     return parameters
+
+def load_optimissation_results(model=None, fitset="*", identifier=None, folder="results", verbose=True):
+    # Get the path to the parameter folder
+    folder_path = _get_fitting_folderpath(model, fitset, identifier, folder)
+    
+    if verbose:
+        print(f"Loading parameters from {folder_path}")
+
+    # Load the parameters
+    results = pd.read_csv(folder_path / "fit_result.csv", index_col=0).to_dict()["0"]
+    
+    return results
 
 # Create a protocol for a simple dark-light transition
 def _create_protocol_lightDarkTransition(range_tuple, t_switch):
