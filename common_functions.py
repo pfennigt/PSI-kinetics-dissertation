@@ -1285,7 +1285,7 @@ def get_optimised_parameters(p, klm, current_model_index, return_Series=False):
     return cur_p
 
 # Load an optimised parameter set
-def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="results"):
+def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="results", verbose=True):
     # Get the path to the parameter folder
     if identifier is None and model is not None:
         dir_path = Path(folder)
@@ -1303,7 +1303,8 @@ def load_optimised_parameters(model=None, fitset="*", identifier=None, folder="r
     else:
         raise ValueError("please provide either model or identifier")
     
-    print(f"Loading parameters from {folder_path}")
+    if verbose:
+        print(f"Loading parameters from {folder_path}")
 
     # Load the parameters
     _parameters = pd.read_csv(folder_path / "fitted_values.csv", index_col=list(range(6))).to_dict()["0"]
