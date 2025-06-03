@@ -34,9 +34,9 @@ def label_axis(ax, pos, label, size=13, ha=None, va="top"):
     if isinstance(pos, tuple):
         ax.text(*pos, label, size=size, transform=ax.transAxes, ha=ha, va=va, weight="bold")
 
-def label_axes(axes, pos, start_label_int=0, size=13):
+def label_axes(axes, pos, start_label_int=0, size=13, ha=None):
     for i,ax in enumerate(axes.flatten()):
-        label_axis(ax, pos, chr(i+65+start_label_int), size=13)
+        label_axis(ax, pos, chr(i+65+start_label_int), size=13, ha=ha)
 
 # Get a factor of the original rcParam as value
 def rcfac(rckwarg: str, factor: float):
@@ -133,3 +133,12 @@ thesis_figures["LightDark_allGeno_AL"] = {
 
 # Create figure 8
 thesis_figures["LightDark_allGeno_AL_parameters"] = {"main": plt.figure(figsize=figsize(1, 0.8))}
+
+# Create figure 9
+thesis_figures["lightDarkSimulation"] = {"main": plt.figure(figsize=figsize(1, 1.2))}
+
+# Create figure 10
+thesis_figures["DIRKSimulation"] = {"main": plt.figure(figsize=figsize(1, 0.7))}
+
+# Create figure 11
+thesis_figures["DIRKAnalysis"] = {"main": plt.figure(figsize=figsize(0.7, 0.7))}
