@@ -60,6 +60,10 @@ def rcfac(rckwarg: str, factor: float):
 plt.rcParams["figure.max_open_warning"] = 30
 plt.rcParams['figure.dpi'] = 150  # 600 DPI
 
+# Set the dpi for exporting
+export_dpi = 300
+export_formats = ["png", "pdf", "svg"]
+
 # Set the default line colors
 
 cmaps = ['Pastel1', 'Pastel2', 'Paired', 'Accent', 'Dark2', 'Set1', 'Set2', 'Set3', 'tab10', 'tab20', 'tab20b', 'tab20c']
