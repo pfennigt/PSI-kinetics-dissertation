@@ -161,3 +161,17 @@ thesis_figures["parameter_est"] = {
     "A": sfig1,
     "B": sfig2,
 }
+
+# Create figure 13
+fig = plt.figure(constrained_layout=True, figsize=figsize(0.5, 1.2))
+gs = fig.add_gridspec(2,1, height_ratios=[1,0.3])
+
+sfig1 = fig.add_subfigure(gs[0])
+sfig2 = fig.add_subfigure(gs[1])
+label_figure(sfig2, pos=(0.1, 0.95), label="I")
+
+thesis_figures["LightDark_D1D2_AL"] = {
+    "main": fig,
+    "A": sfig1,
+    "I": sfig2,
+}
