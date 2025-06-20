@@ -146,3 +146,18 @@ thesis_figures["DIRKSimulation"] = {"main": plt.figure(figsize=figsize(1, 0.7))}
 
 # Create figure 11
 thesis_figures["DIRKAnalysis"] = {"main": plt.figure(figsize=figsize(0.7, 0.7))}
+
+# Create figure 12
+fig = plt.figure(constrained_layout=True, figsize=figsize(1, 1))
+gs = fig.add_gridspec(2,1)
+
+sfig1 = fig.add_subfigure(gs[0])
+label_figure(sfig1, pos="top left", label="A")
+sfig2 = fig.add_subfigure(gs[1])
+label_figure(sfig2, pos="top left", label="B")
+
+thesis_figures["parameter_est"] = {
+    "main": fig,
+    "A": sfig1,
+    "B": sfig2,
+}
