@@ -103,7 +103,7 @@ gs = fig.add_gridspec(2,1, height_ratios=[1,0.3])
 
 sfig1 = fig.add_subfigure(gs[0])
 sfig2 = fig.add_subfigure(gs[1])
-label_figure(sfig2, pos=(0.1, 0.95), label="I")
+# label_figure(sfig2, pos=(0.1, 0.95), label="I")
 
 thesis_figures["LightDark_WT_AL"] = {
     "main": fig,
@@ -121,7 +121,7 @@ gs = fig.add_gridspec(2,1, height_ratios=[1,0.3])
 
 sfig1 = fig.add_subfigure(gs[0])
 sfig2 = fig.add_subfigure(gs[1])
-label_figure(sfig2, pos=(0.1, 0.95), label="I")
+# label_figure(sfig2, pos=(0.1, 0.95), label="I")
 
 thesis_figures["LightDark_WT_ALBLFR"] = {
     "main": fig,
@@ -130,7 +130,7 @@ thesis_figures["LightDark_WT_ALBLFR"] = {
 }
 
 # Create figure 6
-thesis_figures["LightDark_WT_ALBLFR_parameters"] = {"main": plt.figure(figsize=figsize(1, 0.5))}
+thesis_figures["LightDark_WT_ALBLFR_parameters"] = {"main": plt.figure(figsize=figsize(1, 0.4))}
 
 # Create figure 7
 fig = plt.figure(constrained_layout=True, figsize=figsize(1, 1.2))
@@ -138,7 +138,7 @@ gs = fig.add_gridspec(2,1, height_ratios=[1,0.3])
 
 sfig1 = fig.add_subfigure(gs[0])
 sfig2 = fig.add_subfigure(gs[1])
-label_figure(sfig2, pos=(0.1, 0.95), label="I")
+# label_figure(sfig2, pos=(0.1, 0.95), label="I")
 
 thesis_figures["LightDark_allGeno_AL"] = {
     "main": fig,
@@ -147,7 +147,7 @@ thesis_figures["LightDark_allGeno_AL"] = {
 }
 
 # Create figure 8
-thesis_figures["LightDark_allGeno_AL_parameters"] = {"main": plt.figure(figsize=figsize(1, 0.8))}
+thesis_figures["LightDark_allGeno_AL_parameters"] = {"main": plt.figure(figsize=figsize(1, 0.7))}
 
 # Create figure 9
 thesis_figures["lightDarkSimulation"] = {"main": plt.figure(figsize=figsize(1, 1.2))}
@@ -163,9 +163,9 @@ fig = plt.figure(constrained_layout=True, figsize=figsize(1, 1))
 gs = fig.add_gridspec(2,1)
 
 sfig1 = fig.add_subfigure(gs[0])
-label_figure(sfig1, pos="top left", label="A")
+# label_figure(sfig1, pos="top left", label="A")
 sfig2 = fig.add_subfigure(gs[1])
-label_figure(sfig2, pos="top left", label="B")
+# label_figure(sfig2, pos="top left", label="B")
 
 thesis_figures["parameter_est"] = {
     "main": fig,
@@ -179,7 +179,7 @@ gs = fig.add_gridspec(2,1, height_ratios=[1,0.3])
 
 sfig1 = fig.add_subfigure(gs[0])
 sfig2 = fig.add_subfigure(gs[1])
-label_figure(sfig2, pos=(0.1, 0.95), label="I")
+# label_figure(sfig2, pos=(0.1, 0.95), label="I")
 
 thesis_figures["LightDark_D1D2_AL"] = {
     "main": fig,
